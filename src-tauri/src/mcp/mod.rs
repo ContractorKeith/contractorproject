@@ -15,7 +15,7 @@ use crate::error::ApplicationError;
 use crate::storage::LATEST_SCHEMA_VERSION;
 use crate::{APP_IDENTIFIER, DATABASE_FILE_NAME};
 
-use catalog::Access;
+use catalog::{Access, Handler};
 
 pub const DEFAULT_CLIENT_NAME: &str = "mcp";
 pub const DATA_NOTICE: &str = "This tool exposes job data: job and task names, schedules, \
@@ -224,7 +224,7 @@ impl Server {
     pub fn tool_descriptors(&self) -> Vec<Value> {
         catalog::tools()
             .iter()
-            .filter(|tool| self.mode.allows(tool.access))
+            .filter(|tool| self.mode.allows(tool.access()))
             .map(catalog::descriptor)
             .collect()
     }
@@ -234,18 +234,15 @@ impl Server {
             resource: "tool",
             id: bounded(name),
         })?;
-        if !self.mode.allows(tool.access) {
+        if !self.mode.allows(tool.access()) {
             return Err(ApplicationError::ReadOnly);
         }
-        if let Some(answer) = reads::call(&self.service, name, args) {
-            return answer;
-        }
-        match writes::call(&self.service, &self.client_name, name, args) {
-            Some(answer) => answer,
-            None => Err(ApplicationError::NotFound {
-                resource: "tool",
-                id: bounded(name),
-            }),
+        match tool.handler {
+            Handler::Read(read) => read(&self.service, args.clone()),
+            Handler::Write(write) => {
+                let context = writes::command_context(&self.client_name, args)?;
+                write(&self.service, context, args.clone())
+            }
         }
     }
 
@@ -520,28 +517,5 @@ mod tests {
             Line::Ready
         ));
         assert_eq!(String::from_utf8_lossy(&buffer), "{\"ok\":true}");
-    }
-
-    #[test]
-    fn every_catalog_tool_has_a_dispatch_arm() {
-        const READ_NAMES: &[&str] = &[
-            "list_jobs",
-            "get_job",
-            "list_tasks",
-            "get_schedule",
-            "list_baselines",
-        ];
-        for tool in catalog::tools() {
-            let known = match tool.access {
-                Access::Read => READ_NAMES.contains(&tool.name),
-                Access::Write => writes::WRITE_NAMES.contains(&tool.name),
-            };
-            assert!(known, "{} has no dispatch arm", tool.name);
-        }
-        let write_count = catalog::tools()
-            .iter()
-            .filter(|t| t.access == Access::Write)
-            .count();
-        assert_eq!(write_count, writes::WRITE_NAMES.len());
     }
 }

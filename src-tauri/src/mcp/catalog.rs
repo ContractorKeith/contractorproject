@@ -1,5 +1,10 @@
 use serde_json::{json, Map, Value};
 
+use crate::application::{ApplicationService, CommandContext};
+use crate::error::ApplicationError;
+
+use super::{reads, writes};
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Access {
     Read,
@@ -14,11 +19,30 @@ pub struct Field {
     pub note: &'static str,
 }
 
+pub type ReadHandler = fn(&ApplicationService, Value) -> Result<Value, ApplicationError>;
+pub type WriteHandler =
+    fn(&ApplicationService, CommandContext, Value) -> Result<Value, ApplicationError>;
+
+#[derive(Clone, Copy)]
+pub enum Handler {
+    Read(ReadHandler),
+    Write(WriteHandler),
+}
+
 pub struct ToolSpec {
     pub name: &'static str,
-    pub access: Access,
+    pub handler: Handler,
     pub description: &'static str,
     pub fields: &'static [Field],
+}
+
+impl ToolSpec {
+    pub fn access(&self) -> Access {
+        match self.handler {
+            Handler::Read(_) => Access::Read,
+            Handler::Write(_) => Access::Write,
+        }
+    }
 }
 
 const fn req(name: &'static str, ty: &'static str, note: &'static str) -> Field {
@@ -93,14 +117,14 @@ pub fn descriptor(tool: &ToolSpec) -> Value {
         "name": tool.name,
         "description": tool.description,
         "inputSchema": input_schema(tool),
-        "annotations": { "readOnlyHint": tool.access == Access::Read },
+        "annotations": { "readOnlyHint": tool.access() == Access::Read },
     })
 }
 
 static TOOLS: &[ToolSpec] = &[
     ToolSpec {
         name: "list_jobs",
-        access: Access::Read,
+        handler: Handler::Read(reads::list_jobs),
         description: "List jobs. Draft jobs by default; pass status \"archived\" for archived \
                       ones. Returns { items, totalCount, limit, offset }; default 50, max 200.",
         fields: &[
@@ -111,7 +135,7 @@ static TOOLS: &[ToolSpec] = &[
     },
     ToolSpec {
         name: "get_job",
-        access: Access::Read,
+        handler: Handler::Read(reads::get_job),
         description: "Get one job (draft or archived) with its version, calendar, schedule start \
                       and data date. Set includeTasks to also return its task hierarchy.",
         fields: &[
@@ -121,14 +145,14 @@ static TOOLS: &[ToolSpec] = &[
     },
     ToolSpec {
         name: "list_tasks",
-        access: Access::Read,
+        handler: Handler::Read(reads::list_tasks),
         description: "The job's task hierarchy as a flat pre-order list with parent IDs, plus its \
                       dependencies and the current job version.",
         fields: &[JOB_ID],
     },
     ToolSpec {
         name: "get_schedule",
-        access: Access::Read,
+        handler: Handler::Read(reads::get_schedule),
         description: "The calculated schedule (the same Gantt read model the desktop app shows): \
                       task dates, critical path, float, and baseline comparison. Fails with \
                       validation_failed when the job has no schedule start or durations.",
@@ -136,13 +160,13 @@ static TOOLS: &[ToolSpec] = &[
     },
     ToolSpec {
         name: "list_baselines",
-        access: Access::Read,
+        handler: Handler::Read(reads::list_baselines),
         description: "List the job's saved schedule baselines.",
         fields: &[JOB_ID],
     },
     ToolSpec {
         name: "create_job",
-        access: Access::Write,
+        handler: Handler::Write(writes::create_job),
         description: "Create a draft job.",
         fields: &[
             COMMAND_ID,
@@ -152,19 +176,19 @@ static TOOLS: &[ToolSpec] = &[
     },
     ToolSpec {
         name: "archive_job",
-        access: Access::Write,
+        handler: Handler::Write(writes::archive_job),
         description: "Archive a draft job. Archived jobs cannot be edited until restored.",
         fields: &[COMMAND_ID, JOB_ID, EXPECTED_JOB_VERSION],
     },
     ToolSpec {
         name: "restore_job",
-        access: Access::Write,
+        handler: Handler::Write(writes::restore_job),
         description: "Restore an archived job to draft.",
         fields: &[COMMAND_ID, JOB_ID, EXPECTED_JOB_VERSION],
     },
     ToolSpec {
         name: "create_task",
-        access: Access::Write,
+        handler: Handler::Write(writes::create_task),
         description: "Add a task to a job, optionally under a parent task. Returns the task and \
                       the new job version.",
         fields: &[
@@ -181,7 +205,7 @@ static TOOLS: &[ToolSpec] = &[
     },
     ToolSpec {
         name: "update_task",
-        access: Access::Write,
+        handler: Handler::Write(writes::update_task),
         description: "Rename a task.",
         fields: &[
             COMMAND_ID,
@@ -192,7 +216,7 @@ static TOOLS: &[ToolSpec] = &[
     },
     ToolSpec {
         name: "reorder_task",
-        access: Access::Write,
+        handler: Handler::Write(writes::reorder_task),
         description: "Move a task to a new parent and position. Returns the updated hierarchy.",
         fields: &[
             COMMAND_ID,
@@ -213,7 +237,7 @@ static TOOLS: &[ToolSpec] = &[
     },
     ToolSpec {
         name: "add_dependency",
-        access: Access::Write,
+        handler: Handler::Write(writes::add_dependency),
         description:
             "Link two leaf tasks. Both tasks need a duration first (update_task_duration). \
                       A link that would create a cycle returns dependency_cycle.",
@@ -233,7 +257,7 @@ static TOOLS: &[ToolSpec] = &[
     },
     ToolSpec {
         name: "remove_dependency",
-        access: Access::Write,
+        handler: Handler::Write(writes::remove_dependency),
         description: "Remove a link between two tasks.",
         fields: &[
             COMMAND_ID,
@@ -246,7 +270,7 @@ static TOOLS: &[ToolSpec] = &[
     },
     ToolSpec {
         name: "update_schedule",
-        access: Access::Write,
+        handler: Handler::Write(writes::update_schedule),
         description: "Set the job's schedule start and weekly working calendar.",
         fields: &[
             COMMAND_ID,
@@ -267,7 +291,7 @@ static TOOLS: &[ToolSpec] = &[
     },
     ToolSpec {
         name: "update_task_duration",
-        access: Access::Write,
+        handler: Handler::Write(writes::update_task_duration),
         description: "Set a leaf task's duration in working minutes (480 = one 8-hour day).",
         fields: &[
             COMMAND_ID,
@@ -283,7 +307,7 @@ static TOOLS: &[ToolSpec] = &[
     },
     ToolSpec {
         name: "update_task_constraint",
-        access: Access::Write,
+        handler: Handler::Write(writes::update_task_constraint),
         description: "Set or clear a leaf task's date constraint.",
         fields: &[
             COMMAND_ID,
@@ -304,7 +328,7 @@ static TOOLS: &[ToolSpec] = &[
     },
     ToolSpec {
         name: "update_job_data_date",
-        access: Access::Write,
+        handler: Handler::Write(writes::update_job_data_date),
         description:
             "Set or clear the job's data date (the status date progress is measured from).",
         fields: &[
@@ -320,7 +344,7 @@ static TOOLS: &[ToolSpec] = &[
     },
     ToolSpec {
         name: "add_calendar_exception",
-        access: Access::Write,
+        handler: Handler::Write(writes::add_calendar_exception),
         description: "Mark a date as non-working for this job (holiday, closure, rain day).",
         fields: &[
             COMMAND_ID,
@@ -331,7 +355,7 @@ static TOOLS: &[ToolSpec] = &[
     },
     ToolSpec {
         name: "remove_calendar_exception",
-        access: Access::Write,
+        handler: Handler::Write(writes::remove_calendar_exception),
         description: "Remove a non-working date from this job's calendar.",
         fields: &[
             COMMAND_ID,
@@ -342,7 +366,7 @@ static TOOLS: &[ToolSpec] = &[
     },
     ToolSpec {
         name: "update_task_progress",
-        access: Access::Write,
+        handler: Handler::Write(writes::update_task_progress),
         description: "Record progress on a leaf task: percent complete and actual start/finish \
                       dates. Set clear to true to remove all progress.",
         fields: &[
@@ -362,7 +386,7 @@ static TOOLS: &[ToolSpec] = &[
     },
     ToolSpec {
         name: "create_baseline",
-        access: Access::Write,
+        handler: Handler::Write(writes::create_baseline),
         description: "Save the current calculated schedule as a named baseline.",
         fields: &[
             COMMAND_ID,
@@ -373,7 +397,7 @@ static TOOLS: &[ToolSpec] = &[
     },
     ToolSpec {
         name: "set_baseline_comparison_default",
-        access: Access::Write,
+        handler: Handler::Write(writes::set_baseline_comparison_default),
         description: "Choose which baseline the schedule compares against by default.",
         fields: &[
             COMMAND_ID,
@@ -383,3 +407,27 @@ static TOOLS: &[ToolSpec] = &[
         ],
     },
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tool_names_are_unique_so_find_reaches_every_handler() {
+        for tool in tools() {
+            assert!(
+                std::ptr::eq(find(tool.name).expect("found"), tool),
+                "{} is listed twice",
+                tool.name
+            );
+        }
+    }
+
+    #[test]
+    fn the_read_only_hint_follows_the_handler() {
+        for tool in tools() {
+            let read = matches!(tool.handler, Handler::Read(_));
+            assert_eq!(descriptor(tool)["annotations"]["readOnlyHint"], json!(read));
+        }
+    }
+}
