@@ -22,13 +22,13 @@ use crate::error::ApplicationError;
 use crate::scheduling::{
     calculate_schedule_with_progress, Dependency as ScheduleDependency, DependencyType,
     ScheduleInput, ScheduleProgress, ScheduleResult, ScheduleTask, TaskConstraint, TaskProgress,
-    WorkingCalendar,
+    WorkingCalendar, MAX_CALENDAR_EXCEPTIONS,
 };
 use crate::work_breakdown::{plan_reorder, validate_parent_chain, validate_parent_job};
 
 pub(crate) const LATEST_SCHEMA_VERSION: i64 = 10;
 
-const MAX_CALENDAR_EXCEPTIONS_PER_JOB: i64 = 4000;
+const MAX_CALENDAR_EXCEPTIONS_PER_JOB: i64 = MAX_CALENDAR_EXCEPTIONS as i64;
 
 pub(crate) struct SqliteStore {
     database_path: PathBuf,
@@ -1052,7 +1052,9 @@ impl SqliteStore {
             return Err(ApplicationError::ValidationFailed {
                 code: "calendar_too_many_exceptions",
                 field: "date",
-                message: "a job may define at most 4000 calendar exceptions".into(),
+                message: format!(
+                    "a job may define at most {MAX_CALENDAR_EXCEPTIONS} calendar exceptions"
+                ),
             });
         }
         validate_proposed_schedule(

@@ -1829,7 +1829,7 @@ fn topological_order(
     Ok(order)
 }
 
-const MAX_CALENDAR_EXCEPTIONS: usize = 4000;
+pub const MAX_CALENDAR_EXCEPTIONS: usize = 4000;
 
 struct CalendarMath {
     working_weekdays: HashSet<Weekday>,
@@ -1871,7 +1871,7 @@ impl CalendarMath {
         if calendar.exceptions.len() > MAX_CALENDAR_EXCEPTIONS {
             return Err(invalid_calendar(
                 "calendar_too_many_exceptions",
-                "a job may define at most 4000 calendar exceptions",
+                format!("a job may define at most {MAX_CALENDAR_EXCEPTIONS} calendar exceptions"),
             ));
         }
         let mut exceptions = HashSet::with_capacity(calendar.exceptions.len());
