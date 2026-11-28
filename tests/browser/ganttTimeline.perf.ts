@@ -7,7 +7,11 @@ interface PassResult {
   maximumDrift: number;
   taskNodeCount: number;
   longTasks: number;
+  collapseP95: number;
+  zoomP95: number;
 }
+
+type ScrollPassResult = Omit<PassResult, "collapseP95" | "zoomP95">;
 
 test("keeps the 1,000-row shared timeline within the ADR regression floor", async ({ page }) => {
   const navigationStart = performance.now();
@@ -17,7 +21,7 @@ test("keeps the 1,000-row shared timeline within the ADR regression floor", asyn
 
   const passes: PassResult[] = [];
   for (let pass = 0; pass < 6; pass += 1) {
-    const result = await page.evaluate(async () => {
+    const scroll: ScrollPassResult = await page.evaluate(async () => {
       const scrollport = document.querySelector<HTMLElement>(".gantt-treegrid-scrollport");
       if (!scrollport) throw new Error("Gantt scrollport is missing");
       const samples: number[] = [];
@@ -66,19 +70,24 @@ test("keeps the 1,000-row shared timeline within the ADR regression floor", asyn
         longTasks: longTasks.length,
       };
     });
-    if (pass > 0) passes.push(result);
-  }
-
-  const collapseSamples: number[] = [];
-  for (let index = 0; index < 10; index += 1) {
-    collapseSamples.push(await measureClick(page.locator('[aria-label$="Phase 1"]')));
-  }
-  const zoomSamples: number[] = [];
-  for (let index = 0; index < 10; index += 1) {
-    const label = index % 2 === 0 ? "Day" : "Week";
-    const button = page.getByRole("button", { name: label, exact: true });
-    zoomSamples.push(await measureClick(button));
-    await expect(button).toHaveAttribute("aria-pressed", "true");
+    const collapseSamples: number[] = [];
+    for (let index = 0; index < 10; index += 1) {
+      collapseSamples.push(await measureClick(page.locator('[aria-label$="Phase 1"]')));
+    }
+    const zoomSamples: number[] = [];
+    for (let index = 0; index < 10; index += 1) {
+      const label = index % 2 === 0 ? "Day" : "Week";
+      const button = page.getByRole("button", { name: label, exact: true });
+      zoomSamples.push(await measureClick(button));
+      await expect(button).toHaveAttribute("aria-pressed", "true");
+    }
+    if (pass > 0) {
+      passes.push({
+        ...scroll,
+        collapseP95: percentile(collapseSamples, 0.95),
+        zoomP95: percentile(zoomSamples, 0.95),
+      });
+    }
   }
 
   const evidence = {
@@ -89,8 +98,8 @@ test("keeps the 1,000-row shared timeline within the ADR regression floor", asyn
     maximumDrift: Math.max(...passes.map((pass) => pass.maximumDrift)),
     taskNodeCount: Math.max(...passes.map((pass) => pass.taskNodeCount)),
     longTasks: median(passes.map((pass) => pass.longTasks)),
-    collapseP95: percentile(collapseSamples, 0.95),
-    zoomP95: percentile(zoomSamples, 0.95),
+    collapseP95: median(passes.map((pass) => pass.collapseP95)),
+    zoomP95: median(passes.map((pass) => pass.zoomP95)),
     passes,
   };
   console.log(`GANTT_BENCHMARK ${JSON.stringify(evidence)}`);

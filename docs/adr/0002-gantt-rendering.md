@@ -56,3 +56,7 @@ The spike also proves stable hierarchy metadata after collapse, offscreen keyboa
 - Run the optimized Chromium regression on macOS and isolate it from headless frame-rate limiting so CI measures renderer work rather than Linux shared-runner display throttling.
 - Every drag interaction must have a keyboard and non-drag alternative.
 - Completion requires packaged-app keyboard and assistive-technology evidence on both supported platforms.
+
+## Addendum: per-pass medians for the CI benchmark (2026-11-28)
+
+The shared `macos-14` runner failed a different single timing metric on each of three attempts while every other metric passed with margin ([#62](https://github.com/ContractorKeith/contractorproject/issues/62)). Collapse and zoom were sampled once after scrolling, so one slow click set their p95. The benchmark in `tests/browser/ganttTimeline.perf.ts` now takes every timing metric per pass: each of the five recorded passes, after one warm-up pass, scrolls and then runs ten collapse and ten zoom clicks. The asserted value for scroll p95, p99, frames above 25 ms, long tasks, collapse p95, and zoom p95 is the median of those five per-pass values, matching how the spike evidence above was reported. Drift and task node count still take the worst pass because they are correctness bounds, not timings, and initial paint is still one navigation. The floors themselves are unchanged.
