@@ -23,30 +23,33 @@ struct JobArgs {
     include_tasks: bool,
 }
 
-pub fn call(
-    service: &ApplicationService,
-    name: &str,
-    args: &Value,
-) -> Option<Result<Value, ApplicationError>> {
-    let args = args.clone();
-    let answer = match name {
-        "list_jobs" => arguments(args).and_then(|a| list_jobs(service, a)),
-        "get_job" => arguments(args).and_then(|a| get_job(service, a)),
-        "list_tasks" => {
-            arguments::<JobArgs>(args).and_then(|a| to_json(service.list_tasks(&a.job_id)))
-        }
-        "get_schedule" => {
-            arguments::<JobArgs>(args).and_then(|a| to_json(service.get_schedule(&a.job_id)))
-        }
-        "list_baselines" => {
-            arguments::<JobArgs>(args).and_then(|a| to_json(service.list_baselines(&a.job_id)))
-        }
-        _ => return None,
-    };
-    Some(answer)
+pub fn list_jobs(service: &ApplicationService, args: Value) -> Result<Value, ApplicationError> {
+    arguments(args).and_then(|a| list_jobs_page(service, a))
 }
 
-fn list_jobs(service: &ApplicationService, args: ListJobsArgs) -> Result<Value, ApplicationError> {
+pub fn get_job(service: &ApplicationService, args: Value) -> Result<Value, ApplicationError> {
+    arguments(args).and_then(|a| job_with_tasks(service, a))
+}
+
+pub fn list_tasks(service: &ApplicationService, args: Value) -> Result<Value, ApplicationError> {
+    arguments::<JobArgs>(args).and_then(|a| to_json(service.list_tasks(&a.job_id)))
+}
+
+pub fn get_schedule(service: &ApplicationService, args: Value) -> Result<Value, ApplicationError> {
+    arguments::<JobArgs>(args).and_then(|a| to_json(service.get_schedule(&a.job_id)))
+}
+
+pub fn list_baselines(
+    service: &ApplicationService,
+    args: Value,
+) -> Result<Value, ApplicationError> {
+    arguments::<JobArgs>(args).and_then(|a| to_json(service.list_baselines(&a.job_id)))
+}
+
+fn list_jobs_page(
+    service: &ApplicationService,
+    args: ListJobsArgs,
+) -> Result<Value, ApplicationError> {
     let limit = match args.limit {
         None => DEFAULT_LIMIT,
         Some(n) if (1..=MAX_LIMIT as i64).contains(&n) => n as usize,
@@ -73,7 +76,7 @@ fn list_jobs(service: &ApplicationService, args: ListJobsArgs) -> Result<Value, 
     Ok(json!({ "items": items, "totalCount": total, "limit": limit, "offset": offset }))
 }
 
-fn get_job(service: &ApplicationService, args: JobArgs) -> Result<Value, ApplicationError> {
+fn job_with_tasks(service: &ApplicationService, args: JobArgs) -> Result<Value, ApplicationError> {
     let job = find_job(service, &args.job_id)?;
     let mut value = json!({ "job": job });
     if args.include_tasks {

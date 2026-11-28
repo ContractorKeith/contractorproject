@@ -71,7 +71,14 @@ fn read_only_hides_and_refuses_write_tools() {
         json!({ "commandId": "c1", "name": "Fence", "timezone": "America/New_York" }),
     )
     .unwrap_err();
-    assert_eq!(error["data"]["kind"], json!("read_only"));
+    assert_eq!(
+        error,
+        json!({
+            "code": -32000,
+            "message": "this helper was started with --read-only; restart it without that flag to change jobs",
+            "data": { "kind": "read_only", "code": "read_only", "field": "mode" }
+        })
+    );
 }
 
 #[test]

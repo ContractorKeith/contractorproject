@@ -100,9 +100,7 @@ pub fn run(options: &Options) -> Result<Output, String> {
         task_count: result.task_count,
         dependency_count: result.dependency_count,
         command_log_count: result.command_log_count,
-        restored_database: options
-            .target_app_data_dir
-            .join("contractorproject.sqlite3"),
+        restored_database: options.target_app_data_dir.join(crate::DATABASE_FILE_NAME),
     })
 }
 
