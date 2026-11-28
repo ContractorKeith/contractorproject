@@ -36,6 +36,9 @@ npm run build
 # typecheck
 npm run typecheck
 
+# comment ban (ratchet); --update after deleting comments
+npm run lint:comments
+
 # test the UI and Rust core
 npm test
 npm run test:browser
@@ -63,6 +66,7 @@ npm run tauri dev
 
 ## Conventions & Gotchas
 
+- No code comments (ADR 0003). Put the reason in a name, a test, or an ADR in `docs/adr/`. Use the `delete-comment` skill to burn down `scripts/comment-baseline.json`.
 - Treat `job` as the contractor-facing aggregate; do not use generic project-management language when a construction term is clearer.
 - Keep schedule calculations deterministic and independent from UI, storage, and AI adapters.
 - Route all writes through the Rust application interface; the UI and agents never write SQLite directly.
