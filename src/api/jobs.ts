@@ -23,7 +23,7 @@ import type {
   CreateBaselineRequest,
   SetBaselineComparisonDefaultRequest,
 } from "../types/jobs";
-import type { GanttReadModel } from "../types/gantt";
+import { acceptGanttReadModel, type GanttReadModel } from "../types/gantt";
 
 export interface JobClient {
   listJobs(status?: JobStatus): Promise<Job[]>;
@@ -60,7 +60,7 @@ export const tauriJobClient: JobClient = {
   restoreJob: (request) => invoke<Job>("restore_job", { request }),
   createVerifiedBackup: () => invoke<BackupResult | null>("create_verified_backup"),
   listTasks: (jobId) => invoke<TaskHierarchy>("list_tasks", { jobId }),
-  getSchedule: (jobId) => invoke<GanttReadModel>("get_schedule", { jobId }),
+  getSchedule: async (jobId) => acceptGanttReadModel(await invoke<unknown>("get_schedule", { jobId })),
   async createTask(request) {
     const mutation = await invoke<TaskMutation>("create_task", { request });
     return invoke<TaskHierarchy>("list_tasks", { jobId: mutation.task.jobId });

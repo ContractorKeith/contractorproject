@@ -12,7 +12,10 @@ variance, float, or critical state.
 
 The Rust contract lives in `src-tauri/src/gantt.rs`. Its TypeScript mirror is
 `src/types/gantt.ts`. Both currently use `contractVersion: 7`; a breaking
-field or semantic change requires a new version.
+field or semantic change requires a new version. The desktop client accepts
+only its own version at the `get_schedule` seam (`acceptGanttReadModel`) and
+shows the schedule load error for any other, so React never renders a payload
+that lacks fields its version requires, such as v6 `calendar`.
 
 ## Top-level projection
 

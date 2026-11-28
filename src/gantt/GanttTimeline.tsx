@@ -232,7 +232,7 @@ export function GanttTimeline({
         }
       >
         <NonWorkingShading
-          calendar={readModel.calendar ?? { workingWeekdays: [], exceptionDates: [] }}
+          calendar={readModel.calendar}
           domainStart={domain.start}
           domainFinish={domain.finish}
           dayWidth={dayWidth}
