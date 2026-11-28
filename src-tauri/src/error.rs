@@ -26,6 +26,11 @@ pub enum ApplicationError {
         current: i64,
     },
 
+    #[error(
+        "this helper was started with --read-only; restart it without that flag to change jobs"
+    )]
+    ReadOnly,
+
     #[error("command {command_id} was already applied")]
     DuplicateCommand { command_id: String },
 
@@ -67,6 +72,7 @@ impl ApplicationError {
             Self::NotFound { .. } => "not_found",
             Self::ValidationFailed { .. } => "validation_failed",
             Self::VersionConflict { .. } => "version_conflict",
+            Self::ReadOnly => "read_only",
             Self::DuplicateCommand { .. } => "duplicate_command",
             Self::SourceIdentityConflict => "source_identity_conflict",
             Self::BackupDestinationExists => "backup_destination_exists",

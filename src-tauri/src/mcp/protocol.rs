@@ -47,9 +47,6 @@ pub fn error_data(error: &ApplicationError) -> Value {
     let mut data = Map::new();
     let kind = match error {
         ApplicationError::ValidationFailed {
-            code: "read_only", ..
-        } => "read_only",
-        ApplicationError::ValidationFailed {
             code: "dependency_cycle",
             ..
         } => "dependency_cycle",
@@ -79,6 +76,10 @@ pub fn error_data(error: &ApplicationError) -> Value {
             data.insert("expectedVersion".into(), json!(expected));
             data.insert("currentVersion".into(), json!(current));
         }
+        ApplicationError::ReadOnly => {
+            data.insert("code".into(), json!("read_only"));
+            data.insert("field".into(), json!("mode"));
+        }
         ApplicationError::DuplicateCommand { command_id } => {
             data.insert("commandId".into(), json!(bounded(command_id)));
         }
@@ -102,16 +103,6 @@ pub fn tool_content(value: &Value) -> Value {
     })
 }
 
-pub fn read_only_error() -> ApplicationError {
-    ApplicationError::ValidationFailed {
-        code: "read_only",
-        field: "mode",
-        message:
-            "this helper was started with --read-only; restart it without that flag to change jobs"
-                .into(),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -130,8 +121,12 @@ mod tests {
     }
 
     #[test]
-    fn read_only_is_its_own_kind() {
-        let data = error_data(&read_only_error());
-        assert_eq!(data["kind"], json!("read_only"));
+    fn read_only_is_its_own_kind_with_the_mode_field() {
+        let error = ApplicationError::ReadOnly;
+        assert_eq!(error_code(&error), APPLICATION_ERROR);
+        assert_eq!(
+            error_data(&error),
+            json!({ "kind": "read_only", "code": "read_only", "field": "mode" })
+        );
     }
 }

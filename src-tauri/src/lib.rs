@@ -88,7 +88,8 @@ impl From<ApplicationError> for CommandError {
                     command_id: command_id.clone(),
                 }
             }
-            ApplicationError::BackupDestinationExists
+            ApplicationError::ReadOnly
+            | ApplicationError::BackupDestinationExists
             | ApplicationError::BackupFailed
             | ApplicationError::BackupVerificationFailed
             | ApplicationError::RestoreTargetExists

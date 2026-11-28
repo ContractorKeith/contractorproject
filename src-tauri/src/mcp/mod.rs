@@ -236,7 +236,7 @@ impl Server {
             id: bounded(name),
         })?;
         if !self.mode.allows(tool.access) {
-            return Err(protocol::read_only_error());
+            return Err(ApplicationError::ReadOnly);
         }
         if let Some(answer) = reads::call(&self.service, name, args) {
             return answer;
