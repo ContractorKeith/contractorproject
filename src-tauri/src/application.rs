@@ -147,6 +147,16 @@ pub struct UpdateScheduleRequest {
     pub schedule_start: Option<String>,
     pub calendar: WorkingCalendar,
     pub expected_job_version: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_schedule_inputs: Option<ExpectedScheduleInputs>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExpectedScheduleInputs {
+    #[serde(deserialize_with = "required_even_when_null")]
+    pub schedule_start: Option<String>,
+    pub calendar: WorkingCalendar,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -181,6 +191,28 @@ pub struct UpdateJobDataDateRequest {
     pub job_id: String,
     pub data_date: Option<String>,
     pub expected_job_version: i64,
+    #[serde(
+        default,
+        deserialize_with = "present_even_when_null",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub expected_data_date: Option<Option<String>>,
+}
+
+fn required_even_when_null<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Option::<T>::deserialize(deserializer)
+}
+
+fn present_even_when_null<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    T::deserialize(deserializer).map(Some)
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]

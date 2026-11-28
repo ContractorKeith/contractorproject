@@ -60,6 +60,12 @@ enum CommandErrorDetails {
         expected_version: i64,
         current_version: i64,
     },
+    #[serde(rename_all = "camelCase")]
+    InputsConflict {
+        resource: &'static str,
+        record_id: String,
+        conflicting_inputs: Vec<&'static str>,
+    },
     DuplicateCommand {
         command_id: String,
     },
@@ -89,6 +95,15 @@ impl From<ApplicationError> for CommandError {
                 record_id: id.clone(),
                 expected_version: *expected,
                 current_version: *current,
+            },
+            ApplicationError::InputsConflict {
+                resource,
+                id,
+                inputs,
+            } => CommandErrorDetails::InputsConflict {
+                resource,
+                record_id: id.clone(),
+                conflicting_inputs: inputs.clone(),
             },
             ApplicationError::DuplicateCommand { command_id } => {
                 CommandErrorDetails::DuplicateCommand {
@@ -507,6 +522,26 @@ mod tests {
             json!({
                 "kind": "read_only",
                 "message": "this helper was started with --read-only; restart it without that flag to change jobs"
+            })
+        );
+    }
+
+    #[test]
+    fn inputs_conflict_command_error_names_the_conflicting_inputs() {
+        let command_error = CommandError::from(ApplicationError::InputsConflict {
+            resource: "job",
+            id: "job-1".into(),
+            inputs: vec!["scheduleStart", "calendar"],
+        });
+
+        assert_eq!(
+            serde_json::to_value(command_error).expect("serialize command error"),
+            json!({
+                "kind": "version_conflict",
+                "message": "job job-1 changed: scheduleStart, calendar no longer match the values you read",
+                "resource": "job",
+                "recordId": "job-1",
+                "conflictingInputs": ["scheduleStart", "calendar"]
             })
         );
     }

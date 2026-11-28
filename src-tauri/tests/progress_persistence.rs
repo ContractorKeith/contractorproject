@@ -116,6 +116,7 @@ fn seed_scheduled_leaf(path: &std::path::Path) -> (ApplicationService, Job, Task
                 schedule_start: Some("2026-08-17".into()),
                 calendar: working_calendar(),
                 expected_job_version: job.version,
+                expected_schedule_inputs: None,
             },
         )
         .expect("schedule");
@@ -225,6 +226,7 @@ fn data_date_is_versioned_audited_and_persisted() {
                 job_id: job.id.clone(),
                 data_date: Some("2026-08-18".into()),
                 expected_job_version: job.version,
+                expected_data_date: None,
             },
         )
         .expect("set data date");
@@ -249,6 +251,7 @@ fn data_date_is_versioned_audited_and_persisted() {
                 job_id: job.id.clone(),
                 data_date: Some("2026-08-19".into()),
                 expected_job_version: job.version,
+                expected_data_date: None,
             },
         )
         .expect_err("stale data date version rejected");
@@ -263,6 +266,7 @@ fn data_date_is_versioned_audited_and_persisted() {
                 job_id: job.id.clone(),
                 data_date: None,
                 expected_job_version: set.version,
+                expected_data_date: None,
             },
         )
         .expect("clear data date");
@@ -284,6 +288,7 @@ fn task_progress_round_trips_and_survives_restart_with_identical_projection() {
                 job_id: job.id.clone(),
                 data_date: Some("2026-08-18".into()),
                 expected_job_version: job.version,
+                expected_data_date: None,
             },
         )
         .expect("data date");
@@ -393,6 +398,7 @@ fn scheduler_progress_rejections_surface_atomically_at_the_boundary() {
                 job_id: job.id.clone(),
                 data_date: Some("2026-08-18".into()),
                 expected_job_version: job.version,
+                expected_data_date: None,
             },
         )
         .expect("data date");
@@ -457,6 +463,7 @@ fn milestone_and_summary_progress_are_rejected_without_drift() {
                 schedule_start: Some("2026-08-17".into()),
                 calendar: working_calendar(),
                 expected_job_version: job.version,
+                expected_schedule_inputs: None,
             },
         )
         .expect("schedule");
@@ -467,6 +474,7 @@ fn milestone_and_summary_progress_are_rejected_without_drift() {
                 job_id: job.id.clone(),
                 data_date: Some("2026-08-18".into()),
                 expected_job_version: job.version,
+                expected_data_date: None,
             },
         )
         .expect("data date");
@@ -566,6 +574,7 @@ fn duplicate_progress_command_is_rejected_without_rerunning() {
                 job_id: job.id.clone(),
                 data_date: Some("2026-08-18".into()),
                 expected_job_version: job.version,
+                expected_data_date: None,
             },
         )
         .expect("data date");
@@ -620,6 +629,7 @@ fn stale_task_version_rejects_progress_without_drift() {
                 job_id: job.id.clone(),
                 data_date: Some("2026-08-18".into()),
                 expected_job_version: job.version,
+                expected_data_date: None,
             },
         )
         .expect("data date");
@@ -656,6 +666,7 @@ fn clearing_the_data_date_with_persisted_progress_is_rejected_atomically() {
                 job_id: job.id.clone(),
                 data_date: Some("2026-08-18".into()),
                 expected_job_version: job.version,
+                expected_data_date: None,
             },
         )
         .expect("data date");
@@ -697,6 +708,7 @@ fn clearing_the_data_date_with_persisted_progress_is_rejected_atomically() {
                 job_id: job.id.clone(),
                 data_date: None,
                 expected_job_version: constrained.job_version,
+                expected_data_date: None,
             },
         )
         .expect_err("cannot clear data date with progress present");
@@ -718,6 +730,7 @@ fn backup_and_restore_verification_accept_v6_and_exact_v5_snapshots() {
                 job_id: job.id.clone(),
                 data_date: Some("2026-08-18".into()),
                 expected_job_version: job.version,
+                expected_data_date: None,
             },
         )
         .expect("data date");
@@ -775,6 +788,7 @@ fn milestone_conversion_rejects_incompatible_progress_without_drift() {
                 job_id: job.id.clone(),
                 data_date: Some("2026-08-18".into()),
                 expected_job_version: job.version,
+                expected_data_date: None,
             },
         )
         .expect("data date");
@@ -845,6 +859,7 @@ fn milestone_conversion_allows_a_complete_leaf_with_equal_actuals() {
                 job_id: job.id.clone(),
                 data_date: Some("2026-08-18".into()),
                 expected_job_version: job.version,
+                expected_data_date: None,
             },
         )
         .expect("data date");
@@ -903,6 +918,7 @@ fn calendar_narrowing_under_persisted_weekend_actuals_is_rejected_atomically() {
                 schedule_start: Some("2026-08-17".into()),
                 calendar: seven_day_calendar(),
                 expected_job_version: job.version,
+                expected_schedule_inputs: None,
             },
         )
         .expect("seven-day schedule");
@@ -935,6 +951,7 @@ fn calendar_narrowing_under_persisted_weekend_actuals_is_rejected_atomically() {
                 job_id: job.id.clone(),
                 data_date: Some("2026-08-17".into()),
                 expected_job_version: duration.job_version,
+                expected_data_date: None,
             },
         )
         .expect("data date");
@@ -963,6 +980,7 @@ fn calendar_narrowing_under_persisted_weekend_actuals_is_rejected_atomically() {
                 schedule_start: Some("2026-08-17".into()),
                 calendar: working_calendar(),
                 expected_job_version: progress.job_version,
+                expected_schedule_inputs: None,
             },
         )
         .expect_err("weekday narrowing rejected");
@@ -986,6 +1004,7 @@ fn a_still_valid_calendar_change_commits_with_progress_present() {
                 job_id: job.id.clone(),
                 data_date: Some("2026-08-18".into()),
                 expected_job_version: job.version,
+                expected_data_date: None,
             },
         )
         .expect("data date");
@@ -1016,6 +1035,7 @@ fn a_still_valid_calendar_change_commits_with_progress_present() {
                     exceptions: Vec::new(),
                 },
                 expected_job_version: progress.job_version,
+                expected_schedule_inputs: None,
             },
         )
         .expect("valid calendar change commits");
@@ -1038,6 +1058,7 @@ fn clearing_the_schedule_start_with_persisted_progress_is_rejected_atomically() 
                 job_id: job.id.clone(),
                 data_date: Some("2026-08-18".into()),
                 expected_job_version: job.version,
+                expected_data_date: None,
             },
         )
         .expect("data date");
@@ -1065,6 +1086,7 @@ fn clearing_the_schedule_start_with_persisted_progress_is_rejected_atomically() 
                 schedule_start: None,
                 calendar: working_calendar(),
                 expected_job_version: progress.job_version,
+                expected_schedule_inputs: None,
             },
         )
         .expect_err("cannot clear schedule start with progress present");
@@ -1111,6 +1133,7 @@ fn progress_on_a_duration_less_leaf_reports_duration_required() {
                 schedule_start: Some("2026-08-17".into()),
                 calendar: working_calendar(),
                 expected_job_version: job.version,
+                expected_schedule_inputs: None,
             },
         )
         .expect("schedule");
@@ -1170,6 +1193,7 @@ fn calendar_narrowing_is_rejected_even_with_a_pre_existing_duration_less_task() 
                 schedule_start: Some("2026-08-17".into()),
                 calendar: seven_day_calendar(),
                 expected_job_version: job.version,
+                expected_schedule_inputs: None,
             },
         )
         .expect("seven-day schedule");
@@ -1202,6 +1226,7 @@ fn calendar_narrowing_is_rejected_even_with_a_pre_existing_duration_less_task() 
                 job_id: job.id.clone(),
                 data_date: Some("2026-08-17".into()),
                 expected_job_version: duration.job_version,
+                expected_data_date: None,
             },
         )
         .expect("data date");
@@ -1241,6 +1266,7 @@ fn calendar_narrowing_is_rejected_even_with_a_pre_existing_duration_less_task() 
                 schedule_start: Some("2026-08-17".into()),
                 calendar: working_calendar(),
                 expected_job_version: unsized_row.job_version,
+                expected_schedule_inputs: None,
             },
         )
         .expect_err("progress-class failure blocks the narrowing");
@@ -1280,6 +1306,7 @@ fn schedule_edits_commit_over_pre_existing_incomplete_tasks() {
                 schedule_start: Some("2026-08-17".into()),
                 calendar: working_calendar(),
                 expected_job_version: job.version,
+                expected_schedule_inputs: None,
             },
         )
         .expect("initial schedule");
@@ -1302,6 +1329,7 @@ fn schedule_edits_commit_over_pre_existing_incomplete_tasks() {
                 schedule_start: Some("2026-08-18".into()),
                 calendar: seven_day_calendar(),
                 expected_job_version: task.job_version,
+                expected_schedule_inputs: None,
             },
         )
         .expect("schedule change commits over incomplete task");
@@ -1331,6 +1359,7 @@ fn data_date_on_a_start_less_job_reports_schedule_start_required() {
                 job_id: job.id.clone(),
                 data_date: Some("2026-08-18".into()),
                 expected_job_version: job.version,
+                expected_data_date: None,
             },
         )
         .expect_err("data date needs a schedule start");
@@ -1406,6 +1435,7 @@ fn unstatused_zero_percent_rows_are_dropped_by_get_schedule_and_schedule_validat
                 schedule_start: Some("2026-08-18".into()),
                 calendar: seven_day_calendar(),
                 expected_job_version: job.version,
+                expected_schedule_inputs: None,
             },
         )
         .expect("unstatused row needs no data date to validate an edit");

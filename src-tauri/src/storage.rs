@@ -801,11 +801,26 @@ impl SqliteStore {
         let mut connection = self.connection()?;
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
         ensure_command_is_new(&transaction, context)?;
-        let current = require_draft_job(
-            &transaction,
-            &request.job_id,
-            Some(request.expected_job_version),
-        )?;
+        let current = match &request.expected_schedule_inputs {
+            Some(expected) => {
+                let version = require_draft_job(&transaction, &request.job_id, None)?;
+                let persisted = read_job(&transaction, &request.job_id)?;
+                let mut changed = Vec::new();
+                if expected.schedule_start != persisted.schedule_start {
+                    changed.push("scheduleStart");
+                }
+                if !same_weekly_calendar(&expected.calendar, &persisted.calendar) {
+                    changed.push("calendar");
+                }
+                reject_changed_inputs(&request.job_id, changed)?;
+                version
+            }
+            None => require_draft_job(
+                &transaction,
+                &request.job_id,
+                Some(request.expected_job_version),
+            )?,
+        };
         let mut calendar_input = request.calendar.clone();
         calendar_input.exceptions.clear();
         validate_proposed_schedule(
@@ -1006,11 +1021,24 @@ impl SqliteStore {
         let mut connection = self.connection()?;
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
         ensure_command_is_new(&transaction, context)?;
-        let job_version = require_draft_job(
-            &transaction,
-            &request.job_id,
-            Some(request.expected_job_version),
-        )?;
+        let job_version = match &request.expected_data_date {
+            Some(expected) => {
+                let version = require_draft_job(&transaction, &request.job_id, None)?;
+                let persisted = read_job(&transaction, &request.job_id)?;
+                let changed = if *expected == persisted.data_date {
+                    Vec::new()
+                } else {
+                    vec!["dataDate"]
+                };
+                reject_changed_inputs(&request.job_id, changed)?;
+                version
+            }
+            None => require_draft_job(
+                &transaction,
+                &request.job_id,
+                Some(request.expected_job_version),
+            )?,
+        };
         validate_proposed_schedule(
             &transaction,
             &request.job_id,
@@ -3248,6 +3276,30 @@ fn ensure_command_is_new(
         });
     }
     Ok(())
+}
+
+fn same_weekly_calendar(left: &WorkingCalendar, right: &WorkingCalendar) -> bool {
+    let weekdays = |calendar: &WorkingCalendar| {
+        calendar
+            .working_weekdays
+            .iter()
+            .copied()
+            .collect::<HashSet<_>>()
+    };
+    left.workday_start_minute == right.workday_start_minute
+        && left.workday_duration_minutes == right.workday_duration_minutes
+        && weekdays(left) == weekdays(right)
+}
+
+fn reject_changed_inputs(job_id: &str, changed: Vec<&'static str>) -> Result<(), ApplicationError> {
+    if changed.is_empty() {
+        return Ok(());
+    }
+    Err(ApplicationError::InputsConflict {
+        resource: "job",
+        id: job_id.into(),
+        inputs: changed,
+    })
 }
 
 fn require_draft_job(

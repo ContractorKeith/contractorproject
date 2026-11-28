@@ -80,6 +80,15 @@ pub fn error_data(error: &ApplicationError) -> Value {
             data.insert("code".into(), json!("read_only"));
             data.insert("field".into(), json!("mode"));
         }
+        ApplicationError::InputsConflict {
+            resource,
+            id,
+            inputs,
+        } => {
+            data.insert("resource".into(), json!(resource));
+            data.insert("resourceId".into(), json!(bounded(id)));
+            data.insert("conflictingInputs".into(), json!(inputs));
+        }
         ApplicationError::DuplicateCommand { command_id } => {
             data.insert("commandId".into(), json!(bounded(command_id)));
         }
@@ -127,6 +136,20 @@ mod tests {
         assert_eq!(
             error_data(&error),
             json!({ "kind": "read_only", "code": "read_only", "field": "mode" })
+        );
+    }
+
+    #[test]
+    fn an_inputs_conflict_is_a_version_conflict_naming_the_inputs() {
+        let data = error_data(&ApplicationError::InputsConflict {
+            resource: "job",
+            id: "job-1".into(),
+            inputs: vec!["scheduleStart", "calendar"],
+        });
+        assert_eq!(data["kind"], json!("version_conflict"));
+        assert_eq!(
+            data["conflictingInputs"],
+            json!(["scheduleStart", "calendar"])
         );
     }
 }
