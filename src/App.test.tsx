@@ -7,20 +7,13 @@ import type { JobClient } from "./api/jobs";
 import type { TaskMutation, UpdateTaskConstraintRequest, WorkingCalendar } from "./types/jobs";
 
 describe("job workspace", () => {
-  let revealDetails: ((event: MouseEvent) => void) | undefined;
   beforeEach(() => {
     vi.setSystemTime(new Date("2026-08-20T12:00:00"));
     window.localStorage.clear();
     delete document.documentElement.dataset.theme;
-    revealDetails = (event) => {
-      if (!(event.target instanceof Element) || !event.target.closest(".task-disclosure")) return;
-      setTimeout(() => document.querySelectorAll<HTMLDetailsElement>(".advanced-schedule, .task-editor__advanced").forEach((detail) => { detail.open = true; }), 0);
-    };
-    document.addEventListener("click", revealDetails);
   });
 
   afterEach(() => {
-    if (revealDetails) document.removeEventListener("click", revealDetails);
     vi.useRealTimers();
   });
 
@@ -1026,6 +1019,7 @@ describe("job workspace", () => {
     await user.click(
       await screen.findByRole("button", { name: `Open schedule for ${base.name}` }),
     );
+    await user.click(await screen.findByText("Advanced schedule settings", { selector: "summary" }));
     await user.type(
       screen.getByLabelText(`Calendar exception date for ${base.name}`),
       "2026-11-26",
@@ -1088,6 +1082,7 @@ describe("job workspace", () => {
     await user.click(
       await screen.findByRole("button", { name: `Open schedule for ${job.name}` }),
     );
+    await user.click(await screen.findByText("Advanced schedule settings", { selector: "summary" }));
     await user.type(
       screen.getByLabelText(`Calendar exception date for ${job.name}`),
       "2026-11-26",
@@ -1130,6 +1125,7 @@ describe("job workspace", () => {
     await user.click(
       await screen.findByRole("button", { name: `Open schedule for ${job.name}` }),
     );
+    await user.click(await screen.findByText("Advanced schedule settings", { selector: "summary" }));
     await user.type(
       screen.getByLabelText(`Calendar exception date for ${job.name}`),
       "2026-11-26",
@@ -1169,6 +1165,7 @@ describe("job workspace", () => {
     await user.click(
       await screen.findByRole("button", { name: `Open schedule for ${job.name}` }),
     );
+    await user.click(await screen.findByText("Advanced schedule settings", { selector: "summary" }));
     await user.type(
       screen.getByLabelText(`Calendar exception date for ${job.name}`),
       "1975-11-26",
@@ -1727,6 +1724,7 @@ describe("job workspace", () => {
 
     render(<App client={client} />);
     await user.click(await screen.findByRole("button", { name: `Open schedule for ${baseJob.name}` }));
+    await user.click(await screen.findByText("Advanced schedule settings", { selector: "summary" }));
     (screen.getByText("Schedule setup").closest("details") as HTMLDetailsElement).open = true;
     expect(await screen.findByText("No baselines yet.")).toBeVisible();
 
@@ -1782,6 +1780,7 @@ describe("job workspace", () => {
 
     render(<App client={client} />);
     await user.click(await screen.findByRole("button", { name: `Open schedule for ${baseJob.name}` }));
+    await user.click(await screen.findByText("Advanced schedule settings", { selector: "summary" }));
     await screen.findByText("First");
 
     expect(screen.queryByRole("button", { name: 'Set "First" as comparison default' })).not.toBeInTheDocument();
@@ -1830,6 +1829,7 @@ describe("job workspace", () => {
 
     render(<App client={client} />);
     await user.click(await screen.findByRole("button", { name: `Open schedule for ${baseJob.name}` }));
+    await user.click(await screen.findByText("Advanced schedule settings", { selector: "summary" }));
 
     const dateField = screen.getByLabelText(`Data date for ${baseJob.name}`);
     await user.type(dateField, "2026-08-18");
