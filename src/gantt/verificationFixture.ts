@@ -47,14 +47,12 @@ export function createGanttVerificationReadModel(): GanttReadModel {
       critical: phase === 0,
       milestone: false,
       summary: true,
-      // Phase 1 is statused; summaries expose only a derived percent, never actuals.
       percentComplete: phase === 0 ? 42 : 0,
       actualStart: null,
       actualFinish: null,
       progressStatus: phase === 0 ? "inProgress" : "notStarted",
       predecessors: [],
       baseline: null,
-      // Summaries derive their dates from children; they carry no drivers.
       explanation: { kind: "summary", taskId: summaryId },
     });
 
@@ -62,7 +60,6 @@ export function createGanttVerificationReadModel(): GanttReadModel {
       const logicalIndex = rows.length;
       const taskId = `${summaryId}-task-${task + 1}`;
       const taskDay = phaseStartDay + task;
-      // Statused phase-1 activities: first three complete, the fourth in progress.
       let percentComplete = 0;
       let actualStart: string | null = null;
       let actualFinish: string | null = null;
@@ -77,9 +74,6 @@ export function createGanttVerificationReadModel(): GanttReadModel {
         actualStart = localTimestamp(taskDay);
         progressStatus = "inProgress";
       }
-      // The immediately-preceding activity is the default FS+0 driver. A few
-      // low-index phase-1 activities carry SS, FF, SF, and a negative lag so the
-      // browser suite exercises real type-aware dependency-line geometry.
       const priorId = `${summaryId}-task-${task}`;
       const typedLink = (): GanttPredecessorLink => {
         if (task === 4)
@@ -88,9 +82,6 @@ export function createGanttVerificationReadModel(): GanttReadModel {
           return { taskId: priorId, dependencyType: "FF", lagMinutes: -60 };
         if (task === 6)
           return { taskId: priorId, dependencyType: "SF", lagMinutes: 240 };
-        // A deliberately leftward link: the predecessor is a later-day activity,
-        // so an FF anchor puts the successor finish LEFT of the predecessor finish
-        // and the elbow path routes backward. Exercises finite reversed geometry.
         if (task === 8)
           return {
             taskId: `${summaryId}-task-12`,
@@ -122,9 +113,6 @@ export function createGanttVerificationReadModel(): GanttReadModel {
                 ]
               : [typedLink()];
       const primaryLink = predecessors[0];
-      // A plausible typed explanation for the fixture leaf: complete leaves anchor
-      // on their actuals, statused in-progress leaves report a started anchor, and
-      // the rest name their first predecessor (or the schedule-start floor).
       const explanation: GanttTaskExplanation =
         percentComplete === 100
           ? {
@@ -188,7 +176,6 @@ export function createGanttVerificationReadModel(): GanttReadModel {
           durationMinutes: task === 98 ? 0 : 360,
           startVarianceMinutes: 4_320,
           finishVarianceMinutes: 4_320,
-          // Current leaves run 480 min against a 360-min baseline (milestones 0).
           durationVarianceMinutes: task === 98 ? 0 : 120,
         },
         explanation,
@@ -222,9 +209,6 @@ export function reorderFirstVerificationActivity(
   return readModelFrom(readModel, rows);
 }
 
-// Mon-Fri working week with a Thursday-Friday-Monday closure bridging the first
-// weekend (2026-08-20/21 and 2026-08-24), so the timeline suite exercises a
-// merged exception+weekend shading run and the distinct exception attribute.
 const VERIFICATION_CALENDAR: GanttReadModel["calendar"] = {
   workingWeekdays: [
     "monday",
@@ -243,7 +227,6 @@ function readModel(rows: GanttRow[]): GanttReadModel {
     jobVersion: 1,
     scheduleStart: "2026-08-17T08:00:00",
     scheduleFinish: localTimestamp(179, 17),
-    // Statused fixture: the data date sits within phase 1's activity window.
     dataDate: localTimestamp(4),
     baselineId: "verification-baseline",
     rowCount: rows.length,

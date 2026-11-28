@@ -37,7 +37,6 @@ Object.defineProperty(window, "localStorage", {
   value: new MemoryStorage(),
 });
 
-// jsdom has no native modal behavior; browser tests cover inertness and Escape.
 const dialogOpeners = new WeakMap<HTMLDialogElement, HTMLElement | null>();
 Object.defineProperty(HTMLDialogElement.prototype, "showModal", {
   configurable: true,

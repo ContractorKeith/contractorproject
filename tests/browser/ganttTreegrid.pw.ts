@@ -96,19 +96,12 @@ test("announces visible constraint values and direct violations without color-on
     await expect(visibleFacts.nth(1)).toHaveText("Baseline 2026-08-14 +3 cal. days");
     await expect(visibleFacts.nth(2)).toHaveText("≥ 2026-08-18");
     await expect(constrainedRow.getByTestId("constraint-float-phase-1-task-1")).toHaveText(/Constraint\s*violated/);
-    // The Duration cell surfaces the Rust-derived baseline duration variance fact
-    // Duration facts show the calendar's working-day units.
     const durationBaseline = constrainedRow.getByTestId("duration-baseline-phase-1-task-1");
     await expect(durationBaseline).toHaveText("Baseline 0.75 +0.25 days");
 
-    // Milestone rows suppress the duration fact (they carry start/finish baselines).
     const milestoneDuration = page.locator('tr[data-task-id="phase-1-task-99"] [data-testid="duration-baseline-phase-1-task-99"]');
     await expect(milestoneDuration).toHaveCount(0);
 
-    // measure() reports line-box geometry under forced system-ui. Wrapping text
-    // fills the width (scrollWidth == clientWidth is meaningless), so the widest
-    // rendered LINE is measured via range rects; the fact stretches to its grid
-    // track so spare vertical lines are real and a wrap regression overflows.
     const measure = async (locator: import("@playwright/test").Locator) =>
       locator.evaluate((element) => {
         const line = parseFloat(getComputedStyle(element).lineHeight) || element.clientHeight;
@@ -116,8 +109,6 @@ test("announces visible constraint values and direct violations without color-on
         range.selectNodeContents(element);
         const rects = Array.from(range.getClientRects());
         const widestLine = rects.length ? Math.max(...rects.map((rect) => rect.width)) : element.scrollWidth;
-        // Count actual rendered lines by unique top (a stretched span makes
-        // scrollHeight == clientHeight, so it cannot report the line count).
         const tops = new Set(rects.map((rect) => Math.round(rect.top)));
         const lineCount = Math.max(1, tops.size);
         const trackLines = Math.max(1, Math.round(element.clientHeight / line));
@@ -131,11 +122,6 @@ test("announces visible constraint values and direct violations without color-on
         };
       });
 
-    // Wrapping baseline facts must never overflow horizontally (widest rendered
-    // line stays within the cell) AND keep >=1 spare vertical line, at BOTH the
-    // default (720px pane) and the narrow (460px capped pane) layouts. Horizontal
-    // "headroom" is not asserted on wrapping facts: greedy wrapping fills the
-    // width by design, so the meaningful clip guard is vertical.
     const wrapping = {
       "schedule-baseline": visibleFacts.nth(1),
       "duration-baseline": durationBaseline,
@@ -145,9 +131,6 @@ test("announces visible constraint values and direct violations without color-on
       console.log(`FACT_FIT ${width} ${name} ${JSON.stringify(m)}`);
       expect(m.widestLine, `${name} horizontal fit @${width}`).toBeLessThanOrEqual(m.clientWidth);
       expect(m.spareLines, `${name} spare lines @${width}`).toBeGreaterThanOrEqual(1);
-      // Lock the stretched-track metric: the fact must fill a >=3-line track. If a
-      // CSS change un-stretches the spans or drops the spare line, clientHeight
-      // collapses to the content and this fails loudly instead of going tautological.
       expect(m.trackLines, `${name} stretched track >=3 lines @${width}`).toBeGreaterThanOrEqual(3);
     }
     const currentFit = await measure(visibleFacts.nth(0));
@@ -155,9 +138,6 @@ test("announces visible constraint values and direct violations without color-on
     expect(currentFit.widthHeadroom, `schedule-current width headroom @${width}`).toBeGreaterThanOrEqual(0.05);
     expect(currentFit.lineCount, `schedule-current vertical fit @${width}`).toBeLessThanOrEqual(currentFit.trackLines);
 
-    // Summary rows render the heaviest Start/Finish weight, so measure the
-    // summary Start fact too: hierarchy emphasis now lives on the Name cell only,
-    // so the summary date fact keeps the same >=5% single-line width headroom.
     const summaryCurrent = await measure(
       page.locator('tr[data-task-id="phase-1"] [data-testid="schedule-current"]').nth(0),
     );
@@ -165,7 +145,6 @@ test("announces visible constraint values and direct violations without color-on
     expect(summaryCurrent.widthHeadroom, `summary schedule-current width headroom @${width}`).toBeGreaterThanOrEqual(0.05);
     expect(summaryCurrent.lineCount, `summary schedule-current vertical fit @${width}`).toBeLessThanOrEqual(summaryCurrent.trackLines);
 
-    // Constraint facts (single line each) must remain visible and unclipped.
     const factDimensions = await visibleFacts.evaluateAll((elements) => elements.map((element) => ({
       fact: element.getAttribute("data-testid") ?? element.className,
       clientWidth: element.clientWidth,
@@ -188,7 +167,6 @@ test("announces visible constraint values and direct violations without color-on
 });
 
 test("announces progress facts, draws the data-date marker, and stays accessible", async ({ page }) => {
-  // The % Done column exposes visible percent text and an accessible progress fact.
   const completeName = page.getByRole("gridcell", {
     name: /1\.1 Activity 1, percent complete, 100 percent complete, complete/,
   });
@@ -200,7 +178,6 @@ test("announces progress facts, draws the data-date marker, and stays accessible
   });
   await expect(runningName).toBeVisible();
 
-  // The in-progress bar carries a proportional fill overlay.
   const bar = page.locator('[data-timeline-task-id="phase-1-task-4"]');
   const fill = page.locator('[data-progress-task-id="phase-1-task-4"]');
   await expect(fill).toHaveCount(1);
@@ -217,13 +194,11 @@ test("announces progress facts, draws the data-date marker, and stays accessible
   expect(proportion).toBeLessThan(0.55);
   await expect(bar).toHaveCount(1);
 
-  // The vertical data-date marker has a visible label and an accessible name.
   const marker = page.getByTestId("gantt-data-date-marker");
   await expect(marker).toBeVisible();
   await expect(marker).toHaveText(/Data date \d{4}-\d{2}-\d{2}/);
   await expect(marker).toHaveAccessibleName(/Data date \d{4}-\d{2}-\d{2}/);
 
-  // Today is injected by the harness, including when it is a non-working Sunday.
   const todayMarker = page.getByTestId("gantt-today-marker");
   await expect(todayMarker).toBeVisible();
   await expect(todayMarker).toHaveText("Today 2026-08-23");
@@ -347,24 +322,18 @@ test("recovers virtualization and focus when filtering an offscreen task then no
 });
 
 test("shades non-working time and distinguishes calendar exceptions", async ({ page }) => {
-  // Weekly non-working days (weekends) and dated exceptions are both shaded, and
-  // are distinguishable by their data attribute and accessible labeling.
   const weekly = page.locator('[data-nonworking="weekly"]');
   const exception = page.locator('[data-nonworking="exception"]');
   await expect(weekly.first()).toBeVisible();
   await expect(exception.first()).toBeVisible();
 
-  // The fixture's Thu-Fri-Mon closure bridges the first weekend into one merged
-  // exception rect carrying an accessible name listing the closure dates.
   const bridge = page.getByRole("img", { name: /Calendar exceptions? 2026-08-20/ });
   await expect(bridge).toHaveCount(1);
   await expect(bridge).toHaveAccessibleName(/2026-08-20/);
   await expect(bridge).toHaveAccessibleName(/2026-08-24/);
 
-  // Weekly non-working rects are decorative (no accessible role/name).
   await expect(weekly.first()).toHaveAttribute("aria-hidden", "true");
 
-  // A merged exception rect is wider than a lone weekend, proving adjacency merge.
   const geometry = await page.evaluate(() => {
     const exceptionRect = document
       .querySelector<HTMLElement>('[data-nonworking="exception"]')!
@@ -376,7 +345,6 @@ test("shades non-working time and distinguishes calendar exceptions", async ({ p
   });
   expect(geometry.exceptionWidth).toBeGreaterThan(geometry.weeklyWidth);
 
-  // The fill actually paints: a neutral background at 50% opacity in light mode.
   const lightPaint = await weekly.first().evaluate((node) => {
     const style = getComputedStyle(node);
     return { background: style.backgroundColor, opacity: style.opacity };
@@ -385,7 +353,6 @@ test("shades non-working time and distinguishes calendar exceptions", async ({ p
   expect(lightPaint.background).not.toBe("rgba(0, 0, 0, 0)");
   expect(lightPaint.background).not.toBe("transparent");
 
-  // The same fill paints in dark mode, using the dark theme's neutral token.
   await page.evaluate(() => document.documentElement.setAttribute("data-theme", "dark"));
   const darkPaint = await weekly.first().evaluate((node) => {
     const style = getComputedStyle(node);
@@ -402,10 +369,8 @@ test("shades non-working time and distinguishes calendar exceptions", async ({ p
 });
 
 test("renders no non-working shading at the widest zoom", async ({ page }) => {
-  // Quarter zoom is too coarse to read a shaded day, so no rects are rendered.
   await page.getByRole("button", { name: "Quarter" }).click();
   await expect(page.locator("[data-nonworking]")).toHaveCount(0);
-  // Returning to a finer zoom restores the shading.
   await page.getByRole("button", { name: "Day" }).click();
   await expect(page.locator('[data-nonworking="exception"]').first()).toBeVisible();
 });
@@ -415,8 +380,6 @@ test("keeps non-working shading distinguishable under forced colors", async ({ p
   await page.reload();
   const exception = page.locator('[data-nonworking="exception"]').first();
   await expect(exception).toBeVisible();
-  // Forced colors strips the gray fill, so exception rects fall back to a dashed
-  // system-colored border to stay perceptible and distinct from weekly runs.
   const borderStyle = await exception.evaluate(
     (node) => getComputedStyle(node).borderInlineStyle,
   );
@@ -873,28 +836,21 @@ test("renders typed predecessor annotations with accessible names and stays acce
     (schedule as HTMLElement).style.setProperty("--font-heading", "system-ui, sans-serif");
   });
 
-  // Activity 5 carries an SS+120 link from Activity 4 (phase-1-task-4).
   const ssCell = page.getByRole("gridcell", {
     name: /1\.5 Activity 5, predecessors, predecessor phase-1-task-4, start-to-start, lag \+0.25 days/,
   });
   await expect(ssCell).toBeVisible();
   await expect(page.getByTestId("predecessors-phase-1-task-5")).toHaveText(/phase-1-task-4 SS \+0.25 days/);
 
-  // Activity 6 carries an FF-60 link (negative lag).
   const ffCell = page.getByRole("gridcell", {
     name: /1\.6 Activity 6, predecessors, predecessor phase-1-task-5, finish-to-finish, lag -0.125 days/,
   });
   await expect(ffCell).toBeVisible();
   await expect(page.getByTestId("predecessors-phase-1-task-6")).toHaveText(/phase-1-task-5 FF -0.125 days/);
 
-  // Activity 7 carries an SF+240 link.
   await expect(page.getByTestId("predecessors-phase-1-task-7")).toHaveText(/phase-1-task-6 SF \+0.5 days/);
-  // A plain FS+0 link drops the lag text entirely.
   await expect(page.getByTestId("predecessors-phase-1-task-2")).toHaveText(/^phase-1-task-1 FS$/);
 
-  // Fit discipline: measure the WIDEST predecessor cells — the SF +240 single
-  // link (phase-1-task-7) and the two-link cell (phase-1-task-11) — at both
-  // layouts. Each must not clip horizontally and must keep >=2 spare track lines.
   const measurePred = (testId: string) =>
     page.getByTestId(testId).evaluate((element) => {
       const line = parseFloat(getComputedStyle(element).lineHeight) || element.clientHeight;
@@ -927,13 +883,7 @@ test("renders typed predecessor annotations with accessible names and stays acce
     for (const testId of ["predecessors-phase-1-task-7", "predecessors-phase-1-task-11"]) {
       const fit = await measurePred(testId);
       console.log(`PRED_FIT ${width} ${testId} ${JSON.stringify(fit)}`);
-      // Greedy wrapping fills the line box, so the range-rect width can round a
-      // sub-pixel over the floored clientWidth without a real overflow; the honest
-      // clip guard is the integer scrollWidth (as the constraint facts use) plus,
-      // for wrapping cells, vertical spare track lines.
       expect(fit.scrollWidth, `${testId} horizontal clip @${width}`).toBeLessThanOrEqual(fit.clientWidth);
-      // >=2 spare track lines locally so a wider Linux glyph set (which inflated
-      // the annotation by ~1 line in CI) still leaves at least one spare line.
       expect(fit.spareLines, `${testId} spare lines @${width}`).toBeGreaterThanOrEqual(2);
     }
   }
@@ -944,9 +894,6 @@ test("renders typed predecessor annotations with accessible names and stays acce
 });
 
 test("draws type-aware dependency-line anchors for SS, FF, and SF links", async ({ page }) => {
-  // First browser coverage of dependency-line geometry. Anchors come from the
-  // row instants: predecessor start for SS/SF and finish for FS/FF; successor
-  // start for FS/SS and finish for FF/SF.
   const geometry = await page.evaluate(() => {
     const bar = (taskId: string) => {
       const rect = document
@@ -973,9 +920,6 @@ test("draws type-aware dependency-line anchors for SS, FF, and SF links", async 
       ss: { link: link("phase-1-task-4->phase-1-task-5:SS"), pred: bar("phase-1-task-4"), succ: bar("phase-1-task-5") },
       ff: { link: link("phase-1-task-5->phase-1-task-6:FF"), pred: bar("phase-1-task-5"), succ: bar("phase-1-task-6") },
       sf: { link: link("phase-1-task-6->phase-1-task-7:SF"), pred: bar("phase-1-task-6"), succ: bar("phase-1-task-7") },
-      // A leftward link (predecessor phase-1-task-12 is a later-day activity, so
-      // the FF successor finish lands left of the predecessor finish). The elbow
-      // routes backward and must still render finitely.
       leftward: {
         link: link("phase-1-task-12->phase-1-task-9:FF"),
         pred: bar("phase-1-task-12"),
@@ -984,29 +928,24 @@ test("draws type-aware dependency-line anchors for SS, FF, and SF links", async 
     };
   });
 
-  // SS: predecessor start -> successor start.
   expect(geometry.ss.link.type).toBe("SS");
   expect(geometry.ss.link.predecessorAnchor).toBe("start");
   expect(geometry.ss.link.successorAnchor).toBe("start");
   expect(geometry.ss.link.startX).toBeCloseTo(geometry.ss.pred.left, 0);
   expect(geometry.ss.link.endX).toBeCloseTo(geometry.ss.succ.left, 0);
 
-  // FF: predecessor finish -> successor finish.
   expect(geometry.ff.link.type).toBe("FF");
   expect(geometry.ff.link.predecessorAnchor).toBe("finish");
   expect(geometry.ff.link.successorAnchor).toBe("finish");
   expect(geometry.ff.link.startX).toBeCloseTo(geometry.ff.pred.right, 0);
   expect(geometry.ff.link.endX).toBeCloseTo(geometry.ff.succ.right, 0);
 
-  // SF: predecessor start -> successor finish.
   expect(geometry.sf.link.type).toBe("SF");
   expect(geometry.sf.link.predecessorAnchor).toBe("start");
   expect(geometry.sf.link.successorAnchor).toBe("finish");
   expect(geometry.sf.link.startX).toBeCloseTo(geometry.sf.pred.left, 0);
   expect(geometry.sf.link.endX).toBeCloseTo(geometry.sf.succ.right, 0);
 
-  // Leftward FF link: successor finish anchor sits left of the predecessor finish
-  // anchor, so the elbow routes backward. The path must render with finite length.
   expect(geometry.leftward.link.type).toBe("FF");
   expect(geometry.leftward.link.endX).toBeLessThan(geometry.leftward.link.startX);
   expect(geometry.leftward.link.startX).toBeCloseTo(geometry.leftward.pred.right, 0);

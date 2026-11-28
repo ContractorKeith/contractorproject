@@ -12,9 +12,6 @@ describe("job workspace", () => {
     vi.setSystemTime(new Date("2026-08-20T12:00:00"));
     window.localStorage.clear();
     delete document.documentElement.dataset.theme;
-    // Legacy operation tests predate the workspace disclosures. They keep
-    // exercising the same command paths, so open those named regions after the
-    // job workspace has mounted rather than weakening their payload assertions.
     revealDetails = (event) => {
       if (!(event.target instanceof Element) || !event.target.closest(".task-disclosure")) return;
       setTimeout(() => document.querySelectorAll<HTMLDetailsElement>(".advanced-schedule, .task-editor__advanced").forEach((detail) => { detail.open = true; }), 0);
@@ -195,7 +192,6 @@ describe("job workspace", () => {
     await user.click(await screen.findByRole("button", { name: `Open schedule for ${job.name}` }));
     await screen.findByRole("treegrid", { name: `Schedule for ${job.name}` });
 
-    // Focusing the second task's name cell drives the panel to its facts.
     screen.getByRole("rowheader", { name: /2 Backfill, task/ }).focus();
     const panel = await screen.findByRole("region", {
       name: "Schedule explanation for Backfill",
@@ -205,8 +201,6 @@ describe("job workspace", () => {
 
   it("recovers the panel to the surviving task when the focused task leaves the projection", async () => {
     const user = userEvent.setup();
-    // A tiny in-memory store: the first projection has two tasks; a version bump
-    // (a calendar-exception add) reloads a projection missing the focused task.
     let version = 3;
     const base = { ...fixtureJob(), calendar: defaultCalendar() };
     const jobState = () => ({ ...base, version, calendarExceptions: [] as string[] });
@@ -217,7 +211,6 @@ describe("job workspace", () => {
         Promise.resolve({ jobId: base.id, jobVersion: version, tasks: [], dependencies: [] }),
       ),
       getSchedule: vi.fn().mockImplementation(() =>
-        // Before the bump two tasks exist; after it only "task" remains.
         Promise.resolve(version === 3 ? ganttReadModelTwoRows(base.id) : ganttReadModel(base.id)),
       ),
       createTask: vi.fn(), updateTask: vi.fn(), reorderTask: vi.fn(),
@@ -235,20 +228,15 @@ describe("job workspace", () => {
     screen.getByRole("rowheader", { name: /2 Backfill, task/ }).focus();
     await screen.findByRole("region", { name: "Schedule explanation for Backfill" });
 
-    // Bump the job version so the schedule reloads without "task-2".
     await user.type(
       screen.getByLabelText(`Calendar exception date for ${base.name}`),
       "2026-11-26",
     );
     await user.click(screen.getByRole("button", { name: "Add closure" }));
 
-    // The stale focused task no longer resolves to a row; its facts drop out.
     await waitFor(() =>
       expect(screen.queryByText("Finish limited by deadline 2026-08-20")).not.toBeInTheDocument(),
     );
-    // The treegrid's focus recovery re-points the roving cell at the first
-    // visible row of the reloaded projection, so the panel settles on the
-    // surviving task's facts rather than a stale or empty state.
     await new Promise((resolve) => setTimeout(resolve, 30));
     await waitFor(() => {
       expect(
@@ -322,7 +310,6 @@ describe("job workspace", () => {
     await user.click(await screen.findByRole("button", { name: `Open schedule for ${job.name}` }));
     expect(await screen.findByText("Add a duration to every leaf task to calculate the schedule.")).toBeVisible();
 
-    // A later schedule refresh can still fail unexpectedly, and offers an in-place retry.
     await user.click(screen.getByRole("button", { name: `Back to jobs for ${job.name}` }));
     await user.click(screen.getByRole("button", { name: `Open schedule for ${job.name}` }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't build schedule for");
@@ -855,7 +842,6 @@ describe("job workspace", () => {
       }),
     );
 
-    // The removal control is keyed and labeled by (predecessor, successor, type).
     await user.click(
       screen.getByRole("button", {
         name: `Remove FS dependency from ${first.name} to ${second.name}`,
@@ -900,8 +886,6 @@ describe("job workspace", () => {
     );
     await user.selectOptions(screen.getByLabelText("Dependency predecessor"), first.id);
     await user.selectOptions(screen.getByLabelText("Dependency successor"), second.id);
-    // A decimal (or any non-integer that would reach NaN, like a bare "-") must be
-    // rejected client-side rather than sent to the store.
     await user.clear(screen.getByLabelText("Dependency lag in working days"));
     await user.type(screen.getByLabelText("Dependency lag in working days"), "0.001");
     await user.click(screen.getByRole("button", { name: "Add dependency" }));
@@ -1004,7 +988,6 @@ describe("job workspace", () => {
 
   it("adds and removes a dated calendar exception against the current job version", async () => {
     const user = userEvent.setup();
-    // A tiny in-memory job store so add/remove reloads see matching versions.
     let exceptions = ["2026-11-27"];
     let version = 3;
     const base = { ...fixtureJob(), calendar: defaultCalendar() };
@@ -1055,7 +1038,6 @@ describe("job workspace", () => {
         expectedJobVersion: 3,
       }),
     );
-    // The new closure appears in the sorted list with its own remove control.
     const removeAdded = await screen.findByRole("button", {
       name: "Remove calendar exception 2026-11-26",
     });
@@ -1155,7 +1137,6 @@ describe("job workspace", () => {
     await user.click(screen.getByRole("button", { name: "Add closure" }));
 
     expect(await screen.findByText(/changed elsewhere/i)).toBeVisible();
-    // The recovery reloaded the job snapshot (a second listTasks) onto v4.
     expect((client.listTasks as ReturnType<typeof vi.fn>).mock.calls.length).toBeGreaterThanOrEqual(2);
   });
 
@@ -1239,7 +1220,6 @@ describe("job workspace", () => {
     );
     const startInput = screen.getByLabelText(`Schedule start for ${base.name}`);
     await user.type(startInput, "2026-08-17");
-    // Add a closure while the schedule-start draft is dirty.
     await user.type(
       screen.getByLabelText(`Calendar exception date for ${base.name}`),
       "2026-11-26",
@@ -1252,12 +1232,10 @@ describe("job workspace", () => {
         expectedJobVersion: 3,
       }),
     );
-    // No conflict banner is raised and the dirty draft is preserved.
     expect(
       screen.queryByText(/Your pending values are still here/i),
     ).not.toBeInTheDocument();
     expect(startInput).toHaveValue("2026-08-17");
-    // Saving now uses the advanced job version, not the stale v3.
     await user.click(
       screen.getByRole("button", { name: "Save schedule settings" }),
     );
@@ -1314,7 +1292,6 @@ describe("job workspace", () => {
     );
     const dataDateInput = screen.getByLabelText(`Data date for ${base.name}`);
     await user.type(dataDateInput, "2026-08-18");
-    // Add a closure while the data-date draft is dirty.
     await user.type(
       screen.getByLabelText(`Calendar exception date for ${base.name}`),
       "2026-11-26",
@@ -1331,7 +1308,6 @@ describe("job workspace", () => {
       screen.queryByText(/Your pending values are still here/i),
     ).not.toBeInTheDocument();
     expect(dataDateInput).toHaveValue("2026-08-18");
-    // Saving the data date now uses the advanced job version, not the stale v3.
     await user.click(screen.getByRole("button", { name: "Save data date" }));
     await waitFor(() =>
       expect(client.updateJobDataDate).toHaveBeenCalledWith(
@@ -1495,7 +1471,7 @@ describe("job workspace", () => {
     expect(createVerifiedBackup).toHaveBeenCalledOnce();
     expect(backup).toBeDisabled();
     expect(backup).toHaveTextContent("Creating backup…");
-    backup.blur(); // The system Save dialog takes focus away while the button is disabled.
+    backup.blur();
     resolveBackup?.(null);
     expect(await screen.findByText("Backup cancelled. Your local data was not changed.")).toBeVisible();
     expect(backup).toHaveFocus();
@@ -1664,7 +1640,6 @@ describe("job workspace", () => {
     const updateJobDataDate = vi
       .fn()
       .mockImplementationOnce(() => {
-        // Another writer advanced the job version between load and save.
         currentJob = refreshedJob;
         return Promise.reject({ kind: "version_conflict", message: "stale" });
       })
@@ -1703,7 +1678,6 @@ describe("job workspace", () => {
       jobId: baseJob.id, dataDate: "2026-08-18", expectedJobVersion: 3,
     }));
 
-    // The successful save must not re-raise the schedule conflict banner.
     (screen.getByText("Schedule setup").closest("details") as HTMLDetailsElement).open = true;
     expect(await screen.findByText("Data date saved.")).toBeVisible();
     expect(screen.queryByText(/Schedule inputs changed elsewhere/)).not.toBeInTheDocument();
@@ -1760,7 +1734,6 @@ describe("job workspace", () => {
     await user.type(nameField, "Original plan");
     await user.click(screen.getByRole("button", { name: "Create baseline" }));
 
-    // The typed duplicate-name rejection surfaces without wedging the form.
     expect(await screen.findByText(/a baseline with this name already exists/)).toBeVisible();
     expect(createBaseline).toHaveBeenLastCalledWith({
       jobId: baseJob.id, name: "Original plan", expectedJobVersion: 2,
@@ -1771,7 +1744,6 @@ describe("job workspace", () => {
       expect(screen.getByText("Original plan")).toBeInTheDocument(),
     );
     expect(screen.getByText("Comparison default")).toBeVisible();
-    // The created date renders as a local ISO date, not a locale-formatted one.
     expect(screen.getByText("Created 2026-08-18")).toBeVisible();
   });
 
@@ -1812,8 +1784,6 @@ describe("job workspace", () => {
     await user.click(await screen.findByRole("button", { name: `Open schedule for ${baseJob.name}` }));
     await screen.findByText("First");
 
-    // Each non-default baseline exposes a distinctly named switch control; the
-    // default ("First") shows a badge instead of a button.
     expect(screen.queryByRole("button", { name: 'Set "First" as comparison default' })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: 'Set "Third" as comparison default' })).toBeInTheDocument();
     const switchButton = await screen.findByRole("button", { name: 'Set "Second" as comparison default' });
@@ -1837,7 +1807,6 @@ describe("job workspace", () => {
       return Promise.resolve(currentJob);
     });
     const createBaseline = vi.fn().mockImplementation(() => {
-      // Creating a baseline bumps the job version WITHOUT changing schedule inputs.
       currentJob = { ...currentJob, version: currentJob.version + 1 };
       currentBaselines = [
         { id: "b1", jobId: baseJob.id, name: "Plan", createdAt: "2026-08-18T12:00:00.000Z", isComparisonDefault: true },
@@ -1862,18 +1831,15 @@ describe("job workspace", () => {
     render(<App client={client} />);
     await user.click(await screen.findByRole("button", { name: `Open schedule for ${baseJob.name}` }));
 
-    // Draft a data date (dirty, based on job version 2) without saving it.
     const dateField = screen.getByLabelText(`Data date for ${baseJob.name}`);
     await user.type(dateField, "2026-08-18");
 
-    // Create a baseline; its version bump must NOT wedge the dirty data-date draft.
     await user.type(screen.getByLabelText(`New baseline name for ${baseJob.name}`), "Plan");
     await user.click(screen.getByRole("button", { name: "Create baseline" }));
     expect(await screen.findByText(/Baseline .* created/)).toBeVisible();
     expect(screen.queryByText(/Schedule inputs changed elsewhere/)).not.toBeInTheDocument();
     expect(dateField).toHaveValue("2026-08-18");
 
-    // The retried save re-baselines to the bumped version and succeeds.
     await user.click(screen.getByRole("button", { name: "Save data date" }));
     await waitFor(() =>
       expect(updateJobDataDate).toHaveBeenLastCalledWith({
@@ -1936,8 +1902,6 @@ function ganttReadModel(jobId: string) {
   };
 }
 
-// A two-root projection whose second task carries a distinctive deadline limit so
-// the explanation panel's focused-task facts are unambiguous.
 function ganttReadModelTwoRows(jobId: string) {
   const base = ganttReadModel(jobId);
   return {

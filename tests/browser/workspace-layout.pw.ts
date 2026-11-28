@@ -41,7 +41,6 @@ test("starts the open schedule near the header on desktop and mobile", async ({ 
       };
     });
 
-    // Allow the back/archive toolbar and card padding, but no hero above it.
     expect(distance.gap).toBeLessThanOrEqual(120);
     expect(distance.pageWidth).toBeLessThanOrEqual(width);
   }

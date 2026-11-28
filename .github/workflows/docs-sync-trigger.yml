@@ -1,7 +1,3 @@
-# On push to main, asks ContractorKeith/opencontractoros to rebuild the docs
-# site via repository_dispatch. Docs content lives in the website repo, so this
-# is a "rebuild anyway" safety net (fresh deploy after app releases), not the
-# primary publish path. Skips gracefully when DOCS_SYNC_TOKEN is absent.
 name: Docs sync trigger
 
 permissions:

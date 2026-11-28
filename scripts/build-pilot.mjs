@@ -1,4 +1,3 @@
-// Build an isolated local macOS pilot with the operator binaries it needs.
 import { execFileSync } from "node:child_process";
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -24,8 +23,6 @@ for (const bin of bins) {
 run("npm", ["run", "tauri", "build", "--", "--config", "src-tauri/tauri.pilot.conf.json", "--bundles", "app"]);
 const config = JSON.parse(readFileSync(join(root, "src-tauri/tauri.pilot.conf.json"), "utf8"));
 const bundledApp = join(targetDir, "release/bundle/macos", config.productName + ".app");
-// File-provider metadata in a synced workspace invalidates code signing.
-// Copy only bundle contents into a local staging directory before signing.
 const stage = mkdtempSync(join(tmpdir(), "contractorproject-pilot-"));
 const app = join(stage, config.productName + ".app");
 run("ditto", ["--norsrc", "--noextattr", bundledApp, app]);
@@ -33,7 +30,6 @@ const info = JSON.parse(capture("plutil", ["-convert", "json", "-o", "-", join(a
 if (info.CFBundleIdentifier !== config.identifier) throw new Error("Pilot bundle identifier mismatch");
 if (info.CFBundleExecutable !== "contractorproject") throw new Error("Pilot desktop executable mismatch");
 for (const bin of bins) readFileSync(join(app, "Contents/MacOS", bin));
-// Local source builds need a consistent ad-hoc signature after bundling helpers.
 run("codesign", ["--force", "--deep", "--sign", "-", app]);
 run("codesign", ["--verify", "--deep", "--strict", app]);
 const sourceSha = capture("git", ["rev-parse", "HEAD"]);

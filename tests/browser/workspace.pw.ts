@@ -119,7 +119,6 @@ test("keeps settings focus contained and returns focus to the gear after Escape"
   await jobName.focus();
   for (let step = 0; step < 6; step += 1) {
     await page.keyboard.press("Tab");
-    // Native dialogs allow browser-chrome focus, but keep the page behind them inert.
     expect(await page.evaluate(() => !document.hasFocus() || document.activeElement?.closest("dialog") !== null)).toBe(true);
   }
 
