@@ -30,6 +30,13 @@ pub(crate) const LATEST_SCHEMA_VERSION: i64 = 10;
 
 const MAX_CALENDAR_EXCEPTIONS_PER_JOB: i64 = MAX_CALENDAR_EXCEPTIONS as i64;
 
+pub(crate) struct StoredScheduleInputs {
+    pub(crate) job: Job,
+    pub(crate) tasks: Vec<Task>,
+    pub(crate) dependencies: Vec<Dependency>,
+    pub(crate) progress: Vec<TaskProgress>,
+}
+
 pub(crate) struct SqliteStore {
     database_path: PathBuf,
 }
@@ -427,13 +434,19 @@ impl SqliteStore {
     pub(crate) fn schedule_inputs(
         &self,
         job_id: &str,
-    ) -> Result<(Job, Vec<Task>, Vec<Dependency>), ApplicationError> {
+    ) -> Result<StoredScheduleInputs, ApplicationError> {
         let mut connection = self.connection()?;
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Deferred)?;
         let job = read_job(&transaction, job_id)?;
         let (_, tasks, dependencies) = read_task_hierarchy(&transaction, job_id)?;
         transaction.commit()?;
-        Ok((job, tasks, dependencies))
+        let progress = task_progress_entries(&tasks)?;
+        Ok(StoredScheduleInputs {
+            job,
+            tasks,
+            dependencies,
+            progress,
+        })
     }
 
     pub(crate) fn create_verified_backup(
@@ -3658,25 +3671,12 @@ fn validate_proposed_schedule(
                 finish_no_later_than: fnlt.as_deref().map(parse_stored_constraint).transpose()?,
             });
         }
-        let has_signal =
-            percent.unwrap_or(0) != 0 || actual_start.is_some() || actual_finish.is_some();
-        if has_signal {
-            let percent_complete = u8::try_from(percent.unwrap_or(0)).map_err(|_| {
-                ApplicationError::InvalidStoredData("task has invalid percent complete".into())
-            })?;
-            entries.push(TaskProgress {
-                task_id: id,
-                percent_complete,
-                actual_start: actual_start
-                    .as_deref()
-                    .map(parse_stored_constraint)
-                    .transpose()?,
-                actual_finish: actual_finish
-                    .as_deref()
-                    .map(parse_stored_constraint)
-                    .transpose()?,
-            });
-        }
+        entries.extend(stored_task_progress(
+            id,
+            percent,
+            actual_start.as_deref(),
+            actual_finish.as_deref(),
+        )?);
     }
     let mut statement = transaction.prepare(
         "SELECT predecessor_task_id, successor_task_id, dependency_type, lag_minutes FROM task_dependencies WHERE job_id = ?1 ORDER BY predecessor_task_id, successor_task_id, dependency_type",
@@ -3923,25 +3923,12 @@ fn compute_current_schedule(
                 finish_no_later_than: fnlt.as_deref().map(parse_stored_constraint).transpose()?,
             });
         }
-        let has_signal =
-            percent.unwrap_or(0) != 0 || actual_start.is_some() || actual_finish.is_some();
-        if has_signal {
-            let percent_complete = u8::try_from(percent.unwrap_or(0)).map_err(|_| {
-                ApplicationError::InvalidStoredData("task has invalid percent complete".into())
-            })?;
-            entries.push(TaskProgress {
-                task_id: id,
-                percent_complete,
-                actual_start: actual_start
-                    .as_deref()
-                    .map(parse_stored_constraint)
-                    .transpose()?,
-                actual_finish: actual_finish
-                    .as_deref()
-                    .map(parse_stored_constraint)
-                    .transpose()?,
-            });
-        }
+        entries.extend(stored_task_progress(
+            id,
+            percent,
+            actual_start.as_deref(),
+            actual_finish.as_deref(),
+        )?);
     }
     let mut statement = transaction.prepare(
         "SELECT predecessor_task_id, successor_task_id, dependency_type, lag_minutes FROM task_dependencies WHERE job_id = ?1 ORDER BY predecessor_task_id, successor_task_id, dependency_type",
@@ -3983,6 +3970,59 @@ fn compute_current_schedule(
         field: "schedule",
         message: error.to_string(),
     })
+}
+
+fn stored_task_progress(
+    task_id: String,
+    percent_complete: Option<i64>,
+    actual_start: Option<&str>,
+    actual_finish: Option<&str>,
+) -> Result<Option<TaskProgress>, ApplicationError> {
+    let statused =
+        percent_complete.unwrap_or(0) != 0 || actual_start.is_some() || actual_finish.is_some();
+    if !statused {
+        return Ok(None);
+    }
+    let percent_complete = u8::try_from(percent_complete.unwrap_or(0)).map_err(|_| {
+        ApplicationError::InvalidStoredData(format!(
+            "task {task_id} has an invalid percent complete"
+        ))
+    })?;
+    let actual_start = actual_start
+        .map(|value| parse_stored_actual_date(&task_id, "actual start", value))
+        .transpose()?;
+    let actual_finish = actual_finish
+        .map(|value| parse_stored_actual_date(&task_id, "actual finish", value))
+        .transpose()?;
+    Ok(Some(TaskProgress {
+        task_id,
+        percent_complete,
+        actual_start,
+        actual_finish,
+    }))
+}
+
+fn parse_stored_actual_date(
+    task_id: &str,
+    field_label: &str,
+    value: &str,
+) -> Result<NaiveDate, ApplicationError> {
+    parse_canonical_constraint_date(value).map_err(|_| {
+        ApplicationError::InvalidStoredData(format!("task {task_id} has an invalid {field_label}"))
+    })
+}
+
+fn task_progress_entries(tasks: &[Task]) -> Result<Vec<TaskProgress>, ApplicationError> {
+    let mut entries = Vec::new();
+    for task in tasks {
+        entries.extend(stored_task_progress(
+            task.id.clone(),
+            task.percent_complete,
+            task.actual_start.as_deref(),
+            task.actual_finish.as_deref(),
+        )?);
+    }
+    Ok(entries)
 }
 
 fn parse_stored_constraint(value: &str) -> Result<NaiveDate, ApplicationError> {
@@ -4234,5 +4274,64 @@ mod backup_verification_tests {
             b"contender database"
         );
         assert!(!staging.exists(), "owned staging is still removed");
+    }
+}
+
+#[cfg(test)]
+mod stored_progress_tests {
+    use super::stored_task_progress;
+    use crate::error::ApplicationError;
+
+    #[test]
+    fn unstatused_task_rows_produce_no_progress_entry() {
+        for percent in [None, Some(0)] {
+            assert_eq!(
+                stored_task_progress("t".into(), percent, None, None).expect("unstatused"),
+                None
+            );
+        }
+        let started = stored_task_progress("t".into(), Some(0), Some("2026-03-02"), None)
+            .expect("started")
+            .expect("statused entry");
+        assert_eq!(started.percent_complete, 0);
+        assert_eq!(
+            started.actual_start,
+            chrono::NaiveDate::from_ymd_opt(2026, 3, 2)
+        );
+        let partial = stored_task_progress("t".into(), Some(40), None, None)
+            .expect("percent only")
+            .expect("statused entry");
+        assert_eq!(partial.percent_complete, 40);
+        assert_eq!(partial.actual_finish, None);
+    }
+
+    #[test]
+    fn invalid_stored_progress_names_the_task_and_field() {
+        let message = |result: Result<_, ApplicationError>| match result {
+            Err(ApplicationError::InvalidStoredData(message)) => message,
+            other => panic!("expected invalid stored data, got {other:?}"),
+        };
+        assert_eq!(
+            message(stored_task_progress("t1".into(), Some(300), None, None)),
+            "task t1 has an invalid percent complete"
+        );
+        assert_eq!(
+            message(stored_task_progress(
+                "t1".into(),
+                Some(10),
+                Some("2026-3-2"),
+                None
+            )),
+            "task t1 has an invalid actual start"
+        );
+        assert_eq!(
+            message(stored_task_progress(
+                "t1".into(),
+                Some(10),
+                None,
+                Some("bad")
+            )),
+            "task t1 has an invalid actual finish"
+        );
     }
 }

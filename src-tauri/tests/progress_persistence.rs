@@ -1377,3 +1377,68 @@ fn write_exact_v5_database(path: &std::path::Path, job_id: &str) {
         )
         .expect("seed v5 audit");
 }
+
+fn set_stored_progress(path: &std::path::Path, task_id: &str, assignments: &str) {
+    Connection::open(path)
+        .expect("open db")
+        .execute(
+            &format!("UPDATE tasks SET {assignments} WHERE id = ?1"),
+            [task_id],
+        )
+        .expect("seed stored progress");
+}
+
+#[test]
+fn unstatused_zero_percent_rows_are_dropped_by_get_schedule_and_schedule_validation() {
+    let temp = tempfile::tempdir().expect("temp");
+    let path = temp.path().join("contractorproject.sqlite3");
+    let (service, job, leaf) = seed_scheduled_leaf(&path);
+    assert_eq!(job.data_date, None);
+    set_stored_progress(&path, &leaf.task.id, "percent_complete = 0");
+    service
+        .get_schedule(&job.id)
+        .expect("unstatused row needs no data date to view");
+    service
+        .update_schedule(
+            command_context(),
+            UpdateScheduleRequest {
+                job_id: job.id.clone(),
+                schedule_start: Some("2026-08-18".into()),
+                calendar: seven_day_calendar(),
+                expected_job_version: job.version,
+            },
+        )
+        .expect("unstatused row needs no data date to validate an edit");
+}
+
+#[test]
+fn get_schedule_names_the_task_and_field_of_invalid_stored_progress() {
+    let temp = tempfile::tempdir().expect("temp");
+    let path = temp.path().join("contractorproject.sqlite3");
+    let (service, job, leaf) = seed_scheduled_leaf(&path);
+    let task_id = leaf.task.id.clone();
+    for (assignments, field) in [
+        ("percent_complete = 300", "percent complete"),
+        (
+            "percent_complete = 10, actual_start = '2026-8-17'",
+            "actual start",
+        ),
+        (
+            "percent_complete = 10, actual_start = NULL, actual_finish = 'bad'",
+            "actual finish",
+        ),
+    ] {
+        set_stored_progress(&path, &task_id, assignments);
+        let error = service
+            .get_schedule(&job.id)
+            .expect_err("invalid stored progress is rejected");
+        assert!(
+            matches!(
+                &error,
+                ApplicationError::InvalidStoredData(message)
+                    if *message == format!("task {task_id} has an invalid {field}")
+            ),
+            "unexpected error for {assignments}: {error:?}"
+        );
+    }
+}

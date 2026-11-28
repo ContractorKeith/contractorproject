@@ -13,9 +13,9 @@ use crate::gantt::{
 };
 use crate::scheduling::{
     calculate_schedule_with_progress, CalendarWeekday, DependencyType, ScheduleInput,
-    ScheduleProgress, ScheduleTask, TaskConstraint, TaskProgress, WorkingCalendar,
+    ScheduleProgress, ScheduleTask, TaskConstraint, WorkingCalendar,
 };
-use crate::storage::SqliteStore;
+use crate::storage::{SqliteStore, StoredScheduleInputs};
 
 pub struct ApplicationService {
     store: SqliteStore,
@@ -445,7 +445,12 @@ impl ApplicationService {
     }
 
     pub fn get_schedule(&self, job_id: &str) -> Result<GanttReadModel, ApplicationError> {
-        let (job, tasks, dependencies) = self.store.schedule_inputs(job_id)?;
+        let StoredScheduleInputs {
+            job,
+            tasks,
+            dependencies,
+            progress: progress_entries,
+        } = self.store.schedule_inputs(job_id)?;
         let schedule_start =
             job.schedule_start
                 .as_deref()
@@ -487,36 +492,6 @@ impl ApplicationService {
             .as_deref()
             .map(parse_constraint_date)
             .transpose()?;
-        let progress_entries = tasks
-            .iter()
-            .filter(|task| {
-                task.percent_complete.unwrap_or(0) != 0
-                    || task.actual_start.is_some()
-                    || task.actual_finish.is_some()
-            })
-            .map(|task| {
-                let percent = u8::try_from(task.percent_complete.unwrap_or(0)).map_err(|_| {
-                    ApplicationError::InvalidStoredData(format!(
-                        "task {} has an invalid percent complete",
-                        task.id
-                    ))
-                })?;
-                Ok(TaskProgress {
-                    task_id: task.id.clone(),
-                    percent_complete: percent,
-                    actual_start: task
-                        .actual_start
-                        .as_deref()
-                        .map(parse_constraint_date)
-                        .transpose()?,
-                    actual_finish: task
-                        .actual_finish
-                        .as_deref()
-                        .map(parse_constraint_date)
-                        .transpose()?,
-                })
-            })
-            .collect::<Result<Vec<_>, ApplicationError>>()?;
         let progress = ScheduleProgress {
             data_date,
             entries: progress_entries,
