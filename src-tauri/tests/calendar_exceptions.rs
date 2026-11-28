@@ -3,8 +3,9 @@ use std::collections::HashSet;
 use chrono::{Datelike, Duration, NaiveDate, NaiveDateTime, Weekday};
 use contractorproject_lib::scheduling::{
     calculate_schedule, calculate_schedule_with_constraints, calculate_schedule_with_progress,
-    CalendarWeekday, DependencyType, FinishStartDependency, ScheduleInput, ScheduleProgress,
-    ScheduleTask, TaskConstraint, TaskProgress, WorkingCalendar,
+    calendar_exception_year_in_range, CalendarWeekday, Dependency, DependencyType, ScheduleInput,
+    ScheduleProgress, ScheduleTask, TaskConstraint, TaskProgress, WorkingCalendar,
+    MAX_CALENDAR_EXCEPTIONS,
 };
 
 fn date(value: &str) -> NaiveDate {
@@ -44,8 +45,8 @@ fn task(id: &str, duration_minutes: i64) -> ScheduleTask {
     }
 }
 
-fn fs(predecessor: &str, successor: &str, lag_minutes: i64) -> FinishStartDependency {
-    FinishStartDependency {
+fn fs(predecessor: &str, successor: &str, lag_minutes: i64) -> Dependency {
+    Dependency {
         predecessor_task_id: predecessor.into(),
         successor_task_id: successor.into(),
         dependency_type: DependencyType::FinishStart,
@@ -53,8 +54,8 @@ fn fs(predecessor: &str, successor: &str, lag_minutes: i64) -> FinishStartDepend
     }
 }
 
-fn dep(pred: &str, succ: &str, kind: DependencyType, lag: i64) -> FinishStartDependency {
-    FinishStartDependency {
+fn dep(pred: &str, succ: &str, kind: DependencyType, lag: i64) -> Dependency {
+    Dependency {
         predecessor_task_id: pred.into(),
         successor_task_id: succ.into(),
         dependency_type: kind,
@@ -408,7 +409,7 @@ fn closed_form_and_iterative_offsets_agree_over_a_chain_of_working_days() {
 
     let count = 30usize;
     let tasks: Vec<ScheduleTask> = (0..count).map(|i| task(&format!("t{i:02}"), 480)).collect();
-    let dependencies: Vec<FinishStartDependency> = (1..count)
+    let dependencies: Vec<Dependency> = (1..count)
         .map(|i| fs(&format!("t{:02}", i - 1), &format!("t{i:02}"), 0))
         .collect();
 
@@ -473,8 +474,9 @@ fn calendar_dates(count: usize) -> Vec<String> {
 }
 
 #[test]
-fn exactly_four_thousand_exceptions_are_accepted() {
-    let exceptions = calendar_dates(4000);
+fn exactly_the_exception_cap_is_accepted() {
+    assert_eq!(MAX_CALENDAR_EXCEPTIONS, 4000);
+    let exceptions = calendar_dates(MAX_CALENDAR_EXCEPTIONS);
     let refs: Vec<&str> = exceptions.iter().map(String::as_str).collect();
     calculate_schedule(&ScheduleInput {
         schedule_start: date(MONDAY),
@@ -482,12 +484,20 @@ fn exactly_four_thousand_exceptions_are_accepted() {
         tasks: vec![task("A", 480)],
         dependencies: vec![],
     })
-    .expect("4000 exceptions accepted");
+    .expect("exceptions up to the cap accepted");
 }
 
 #[test]
-fn more_than_four_thousand_exceptions_are_rejected() {
-    let exceptions = calendar_dates(4001);
+fn more_than_the_exception_cap_is_rejected() {
+    let exceptions = calendar_dates(MAX_CALENDAR_EXCEPTIONS + 1);
     let refs: Vec<&str> = exceptions.iter().map(String::as_str).collect();
     assert_eq!(reject_calendar(&refs), "calendar_too_many_exceptions");
+}
+
+#[test]
+fn calendar_exception_year_window_is_inclusive_from_2000_through_2100() {
+    assert!(calendar_exception_year_in_range(date("2000-01-01")));
+    assert!(calendar_exception_year_in_range(date("2100-12-31")));
+    assert!(!calendar_exception_year_in_range(date("1999-12-31")));
+    assert!(!calendar_exception_year_in_range(date("2101-01-01")));
 }

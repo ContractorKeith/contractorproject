@@ -55,10 +55,10 @@ export interface TaskHierarchy {
   jobId: string;
   jobVersion: number;
   tasks: Task[];
-  dependencies?: FinishStartDependency[];
+  dependencies?: Dependency[];
 }
 export type DependencyType = "FS" | "SS" | "FF" | "SF";
-export interface FinishStartDependency { predecessorTaskId: string; successorTaskId: string; dependencyType: DependencyType; lagMinutes: number; }
+export interface Dependency { predecessorTaskId: string; successorTaskId: string; dependencyType: DependencyType; lagMinutes: number; }
 
 export interface CreateTaskRequest {
   jobId: string;

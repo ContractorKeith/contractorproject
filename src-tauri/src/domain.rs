@@ -50,7 +50,7 @@ pub struct Baseline {
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct FinishStartDependency {
+pub struct Dependency {
     pub predecessor_task_id: String,
     pub successor_task_id: String,
     #[serde(default)]

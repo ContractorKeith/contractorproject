@@ -88,7 +88,7 @@ impl DependencyType {
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct FinishStartDependency {
+pub struct Dependency {
     pub predecessor_task_id: String,
     pub successor_task_id: String,
     #[serde(default)]
@@ -102,7 +102,7 @@ pub struct ScheduleInput {
     pub schedule_start: NaiveDate,
     pub calendar: WorkingCalendar,
     pub tasks: Vec<ScheduleTask>,
-    pub dependencies: Vec<FinishStartDependency>,
+    pub dependencies: Vec<Dependency>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -299,132 +299,14 @@ pub fn calculate_schedule_with_progress(
     let constraints = ConstraintSet::new(constraints, &hierarchy, &graph, &calendar)?;
     let progress = ProgressSet::new(progress, &hierarchy, &graph, &calendar)?;
     let task_count = graph.tasks.len();
-
-    let mut early_bound = vec![0_i64; task_count];
-    for (index, bound) in early_bound.iter_mut().enumerate() {
-        if progress.status[index] != ProgressStatus::Complete {
-            *bound = constraints.start_no_earlier_than[index].max(0);
-            if let Some(data_date) = progress.data_date_offset {
-                *bound = (*bound).max(data_date);
-            }
-        }
-    }
-    let mut early_start = vec![0_i64; task_count];
-    let mut remaining_start = vec![0_i64; task_count];
-    let mut early_finish = vec![0_i64; task_count];
-    for &task_index in &graph.topological_order {
-        match progress.status[task_index] {
-            ProgressStatus::Complete => {
-                let start =
-                    progress.actual_start_offset[task_index].expect("complete actual start");
-                early_start[task_index] = start;
-                remaining_start[task_index] = start;
-                early_finish[task_index] =
-                    progress.actual_finish_offset[task_index].expect("complete actual finish");
-            }
-            status => {
-                let start = early_bound[task_index];
-                remaining_start[task_index] = start;
-                early_start[task_index] = if status == ProgressStatus::InProgress {
-                    progress.actual_start_offset[task_index].expect("in-progress actual start")
-                } else {
-                    start
-                };
-                early_finish[task_index] = start
-                    .checked_add(progress.remaining_duration[task_index])
-                    .ok_or(ScheduleError::ScheduleOutOfRange)?;
-            }
-        }
-        for edge in &graph.successors[task_index] {
-            let anchor = match edge.dep_type {
-                DependencyType::FinishStart | DependencyType::FinishFinish => {
-                    early_finish[task_index]
-                }
-                DependencyType::StartStart | DependencyType::StartFinish => early_start[task_index],
-            };
-            let mut contribution = anchor
-                .checked_add(edge.lag)
-                .ok_or(ScheduleError::ScheduleOutOfRange)?;
-            if progress.status[task_index] == ProgressStatus::Complete {
-                if let Some(data_date) = progress.data_date_offset {
-                    contribution = contribution.max(data_date);
-                }
-            }
-            let start_bound = match edge.dep_type {
-                DependencyType::FinishStart | DependencyType::StartStart => contribution,
-                DependencyType::FinishFinish | DependencyType::StartFinish => contribution
-                    .checked_sub(progress.remaining_duration[edge.other])
-                    .ok_or(ScheduleError::ScheduleOutOfRange)?,
-            };
-            early_bound[edge.other] = early_bound[edge.other].max(start_bound);
-        }
-    }
-
-    let schedule_finish_offset = (0..task_count)
-        .filter(|&index| progress.status[index] != ProgressStatus::Complete)
-        .map(|index| early_finish[index])
-        .max()
-        .or_else(|| early_finish.iter().copied().max())
-        .unwrap_or(0);
-    let mut late_finish = vec![schedule_finish_offset; task_count];
-    let mut late_start = vec![0_i64; task_count];
-    for &task_index in graph.topological_order.iter().rev() {
-        if progress.status[task_index] == ProgressStatus::Complete {
-            late_finish[task_index] = early_finish[task_index];
-            late_start[task_index] = early_start[task_index];
-            continue;
-        }
-        late_finish[task_index] =
-            late_finish[task_index].min(constraints.finish_no_later_than[task_index]);
-        let remaining = progress.remaining_duration[task_index];
-        let mut successor_bound = i64::MAX;
-        let predecessor_started = progress.status[task_index] == ProgressStatus::InProgress;
-        for edge in &graph.successors[task_index] {
-            if progress.status[edge.other] == ProgressStatus::Complete {
-                continue;
-            }
-            if predecessor_started
-                && matches!(
-                    edge.dep_type,
-                    DependencyType::StartStart | DependencyType::StartFinish
-                )
-            {
-                continue;
-            }
-            let bound = match edge.dep_type {
-                DependencyType::FinishStart => late_start[edge.other]
-                    .checked_sub(edge.lag)
-                    .ok_or(ScheduleError::ScheduleOutOfRange)?,
-                DependencyType::StartStart => late_start[edge.other]
-                    .checked_sub(edge.lag)
-                    .and_then(|value| value.checked_add(remaining))
-                    .ok_or(ScheduleError::ScheduleOutOfRange)?,
-                DependencyType::FinishFinish => late_finish[edge.other]
-                    .checked_sub(edge.lag)
-                    .ok_or(ScheduleError::ScheduleOutOfRange)?,
-                DependencyType::StartFinish => late_finish[edge.other]
-                    .checked_sub(edge.lag)
-                    .and_then(|value| value.checked_add(remaining))
-                    .ok_or(ScheduleError::ScheduleOutOfRange)?,
-            };
-            successor_bound = successor_bound.min(bound);
-        }
-        if successor_bound != i64::MAX {
-            late_finish[task_index] = late_finish[task_index].min(successor_bound);
-        }
-        late_start[task_index] = late_finish[task_index]
-            .checked_sub(progress.remaining_duration[task_index])
-            .ok_or(ScheduleError::ScheduleOutOfRange)?;
-    }
-
-    let mut total_float = vec![0_i64; task_count];
-    for index in 0..task_count {
-        if progress.status[index] != ProgressStatus::Complete {
-            total_float[index] = late_start[index]
-                .checked_sub(remaining_start[index])
-                .ok_or(ScheduleError::ScheduleOutOfRange)?;
-        }
-    }
+    let passes = PassOffsets::compute(&graph, &constraints, &progress)?;
+    let context = ScheduleContext {
+        hierarchy: &hierarchy,
+        graph: &graph,
+        constraints: &constraints,
+        progress: &progress,
+        calendar: &calendar,
+    };
     let mut directly_violated = Vec::new();
     for index in 0..task_count {
         let Some(deadline_date) = constraints.normalized_finish_dates[index] else {
@@ -436,14 +318,14 @@ pub fn calculate_schedule_with_progress(
         } else {
             let constrained_milestone_start = milestone
                 && constraints.normalized_start_dates[index].is_some()
-                && remaining_start[index] == constraints.start_no_earlier_than[index].max(0);
+                && passes.remaining_start[index] == constraints.start_no_earlier_than[index].max(0);
             if constrained_milestone_start {
                 calendar.working_day_start(
                     constraints.normalized_start_dates[index]
                         .expect("constrained milestone start date"),
                 )?
             } else {
-                calendar.task_finish_instant(early_finish[index], milestone)?
+                calendar.task_finish_instant(passes.early_finish[index], milestone)?
             }
         };
         if actual_finish > calendar.working_day_finish(deadline_date)? {
@@ -455,15 +337,7 @@ pub fn calculate_schedule_with_progress(
         .iter()
         .map(|status| *status == ProgressStatus::Complete)
         .collect::<Vec<_>>();
-    let critical_path_indices = graph.critical_path(
-        &remaining_start,
-        &early_start,
-        &early_finish,
-        &total_float,
-        schedule_finish_offset,
-        &directly_violated,
-        &completed,
-    );
+    let critical_path_indices = graph.critical_path(&passes, &directly_violated, &completed);
     let critical_path = critical_path_indices
         .iter()
         .map(|&index| graph.tasks[index].id.clone())
@@ -487,15 +361,19 @@ pub fn calculate_schedule_with_progress(
             (0, 0, 1, u32::from(completed))
         };
         offsets[original_index] = Some(OffsetTask {
-            early_start: early_start[index],
-            early_finish: early_finish[index],
-            late_start: late_start[index],
-            late_finish: late_finish[index],
-            total_float_minutes: total_float[index],
+            early_start: passes.early_start[index],
+            early_finish: passes.early_finish[index],
+            late_start: passes.late_start[index],
+            late_finish: passes.late_finish[index],
+            total_float_minutes: passes.total_float[index],
             duration_minutes: duration,
             constraint_violated: directly_violated.contains(&index),
             has_incomplete: !completed,
-            incomplete_total_float: if completed { 0 } else { total_float[index] },
+            incomplete_total_float: if completed {
+                0
+            } else {
+                passes.total_float[index]
+            },
             percent_complete: progress.percent[index],
             weighted_percent_numerator: weighted_num,
             positive_leaf_duration: positive_duration,
@@ -509,34 +387,15 @@ pub fn calculate_schedule_with_progress(
 
     let mut instants = vec![None; input.tasks.len()];
     for index in 0..input.tasks.len() {
-        derive_task_instants(
-            index,
-            &hierarchy,
-            &graph,
-            &constraints,
-            &progress,
-            &calendar,
-            &offsets,
-            &mut instants,
-        )?;
+        derive_task_instants(&context, index, &offsets, &mut instants)?;
     }
 
     let explanations = compute_explanations(
         input,
-        &hierarchy,
-        &graph,
-        &constraints,
-        &progress,
-        &calendar,
+        &context,
+        &passes,
         &instants,
         &leaf_of_original,
-        &remaining_start,
-        &early_start,
-        &early_finish,
-        &late_start,
-        &late_finish,
-        &total_float,
-        schedule_finish_offset,
         &entered_snet,
         &entered_fnlt,
     )?;
@@ -606,26 +465,196 @@ pub fn calculate_schedule_with_progress(
     })
 }
 
-#[allow(clippy::too_many_arguments)]
+struct PassOffsets {
+    remaining_start: Vec<i64>,
+    early_start: Vec<i64>,
+    early_finish: Vec<i64>,
+    late_start: Vec<i64>,
+    late_finish: Vec<i64>,
+    total_float: Vec<i64>,
+    schedule_finish: i64,
+}
+
+impl PassOffsets {
+    fn compute(
+        graph: &LeafGraph<'_>,
+        constraints: &ConstraintSet,
+        progress: &ProgressSet,
+    ) -> Result<Self, ScheduleError> {
+        let task_count = graph.tasks.len();
+        let mut early_bound = vec![0_i64; task_count];
+        for (index, bound) in early_bound.iter_mut().enumerate() {
+            if progress.status[index] != ProgressStatus::Complete {
+                *bound = constraints.start_no_earlier_than[index].max(0);
+                if let Some(data_date) = progress.data_date_offset {
+                    *bound = (*bound).max(data_date);
+                }
+            }
+        }
+        let mut early_start = vec![0_i64; task_count];
+        let mut remaining_start = vec![0_i64; task_count];
+        let mut early_finish = vec![0_i64; task_count];
+        for &task_index in &graph.topological_order {
+            match progress.status[task_index] {
+                ProgressStatus::Complete => {
+                    let start =
+                        progress.actual_start_offset[task_index].expect("complete actual start");
+                    early_start[task_index] = start;
+                    remaining_start[task_index] = start;
+                    early_finish[task_index] =
+                        progress.actual_finish_offset[task_index].expect("complete actual finish");
+                }
+                status => {
+                    let start = early_bound[task_index];
+                    remaining_start[task_index] = start;
+                    early_start[task_index] = if status == ProgressStatus::InProgress {
+                        progress.actual_start_offset[task_index].expect("in-progress actual start")
+                    } else {
+                        start
+                    };
+                    early_finish[task_index] = start
+                        .checked_add(progress.remaining_duration[task_index])
+                        .ok_or(ScheduleError::ScheduleOutOfRange)?;
+                }
+            }
+            for edge in &graph.successors[task_index] {
+                let anchor = match edge.dep_type {
+                    DependencyType::FinishStart | DependencyType::FinishFinish => {
+                        early_finish[task_index]
+                    }
+                    DependencyType::StartStart | DependencyType::StartFinish => {
+                        early_start[task_index]
+                    }
+                };
+                let mut contribution = anchor
+                    .checked_add(edge.lag)
+                    .ok_or(ScheduleError::ScheduleOutOfRange)?;
+                if progress.status[task_index] == ProgressStatus::Complete {
+                    if let Some(data_date) = progress.data_date_offset {
+                        contribution = contribution.max(data_date);
+                    }
+                }
+                let start_bound = match edge.dep_type {
+                    DependencyType::FinishStart | DependencyType::StartStart => contribution,
+                    DependencyType::FinishFinish | DependencyType::StartFinish => contribution
+                        .checked_sub(progress.remaining_duration[edge.other])
+                        .ok_or(ScheduleError::ScheduleOutOfRange)?,
+                };
+                early_bound[edge.other] = early_bound[edge.other].max(start_bound);
+            }
+        }
+
+        let schedule_finish_offset = (0..task_count)
+            .filter(|&index| progress.status[index] != ProgressStatus::Complete)
+            .map(|index| early_finish[index])
+            .max()
+            .or_else(|| early_finish.iter().copied().max())
+            .unwrap_or(0);
+        let mut late_finish = vec![schedule_finish_offset; task_count];
+        let mut late_start = vec![0_i64; task_count];
+        for &task_index in graph.topological_order.iter().rev() {
+            if progress.status[task_index] == ProgressStatus::Complete {
+                late_finish[task_index] = early_finish[task_index];
+                late_start[task_index] = early_start[task_index];
+                continue;
+            }
+            late_finish[task_index] =
+                late_finish[task_index].min(constraints.finish_no_later_than[task_index]);
+            let remaining = progress.remaining_duration[task_index];
+            let mut successor_bound = i64::MAX;
+            let predecessor_started = progress.status[task_index] == ProgressStatus::InProgress;
+            for edge in &graph.successors[task_index] {
+                if progress.status[edge.other] == ProgressStatus::Complete {
+                    continue;
+                }
+                if predecessor_started
+                    && matches!(
+                        edge.dep_type,
+                        DependencyType::StartStart | DependencyType::StartFinish
+                    )
+                {
+                    continue;
+                }
+                let bound = match edge.dep_type {
+                    DependencyType::FinishStart => late_start[edge.other]
+                        .checked_sub(edge.lag)
+                        .ok_or(ScheduleError::ScheduleOutOfRange)?,
+                    DependencyType::StartStart => late_start[edge.other]
+                        .checked_sub(edge.lag)
+                        .and_then(|value| value.checked_add(remaining))
+                        .ok_or(ScheduleError::ScheduleOutOfRange)?,
+                    DependencyType::FinishFinish => late_finish[edge.other]
+                        .checked_sub(edge.lag)
+                        .ok_or(ScheduleError::ScheduleOutOfRange)?,
+                    DependencyType::StartFinish => late_finish[edge.other]
+                        .checked_sub(edge.lag)
+                        .and_then(|value| value.checked_add(remaining))
+                        .ok_or(ScheduleError::ScheduleOutOfRange)?,
+                };
+                successor_bound = successor_bound.min(bound);
+            }
+            if successor_bound != i64::MAX {
+                late_finish[task_index] = late_finish[task_index].min(successor_bound);
+            }
+            late_start[task_index] = late_finish[task_index]
+                .checked_sub(progress.remaining_duration[task_index])
+                .ok_or(ScheduleError::ScheduleOutOfRange)?;
+        }
+
+        let mut total_float = vec![0_i64; task_count];
+        for index in 0..task_count {
+            if progress.status[index] != ProgressStatus::Complete {
+                total_float[index] = late_start[index]
+                    .checked_sub(remaining_start[index])
+                    .ok_or(ScheduleError::ScheduleOutOfRange)?;
+            }
+        }
+        Ok(Self {
+            remaining_start,
+            early_start,
+            early_finish,
+            late_start,
+            late_finish,
+            total_float,
+            schedule_finish: schedule_finish_offset,
+        })
+    }
+}
+
+struct ScheduleContext<'a> {
+    hierarchy: &'a TaskHierarchy<'a>,
+    graph: &'a LeafGraph<'a>,
+    constraints: &'a ConstraintSet,
+    progress: &'a ProgressSet,
+    calendar: &'a CalendarMath,
+}
+
 fn compute_explanations(
     input: &ScheduleInput,
-    hierarchy: &TaskHierarchy<'_>,
-    graph: &LeafGraph<'_>,
-    constraints: &ConstraintSet,
-    progress: &ProgressSet,
-    calendar: &CalendarMath,
+    context: &ScheduleContext<'_>,
+    passes: &PassOffsets,
     instants: &[Option<TaskInstants>],
     leaf_of_original: &[Option<usize>],
-    remaining_start: &[i64],
-    early_start: &[i64],
-    early_finish: &[i64],
-    late_start: &[i64],
-    late_finish: &[i64],
-    total_float: &[i64],
-    schedule_finish_offset: i64,
     entered_snet: &HashMap<&str, NaiveDate>,
     entered_fnlt: &HashMap<&str, NaiveDate>,
 ) -> Result<Vec<TaskExplanation>, ScheduleError> {
+    let ScheduleContext {
+        hierarchy,
+        graph,
+        constraints,
+        progress,
+        calendar,
+    } = *context;
+    let PassOffsets {
+        remaining_start,
+        early_start,
+        early_finish,
+        late_start,
+        late_finish,
+        total_float,
+        schedule_finish: schedule_finish_offset,
+    } = passes;
+    let schedule_finish_offset = *schedule_finish_offset;
     let mut leaf_by_id: HashMap<&str, usize> = HashMap::new();
     for (index, task) in graph.tasks.iter().enumerate() {
         leaf_by_id.insert(task.id.as_str(), index);
@@ -1112,17 +1141,19 @@ fn derive_summary(
     Ok(calculated)
 }
 
-#[allow(clippy::too_many_arguments)]
 fn derive_task_instants(
+    context: &ScheduleContext<'_>,
     index: usize,
-    hierarchy: &TaskHierarchy<'_>,
-    graph: &LeafGraph<'_>,
-    constraints: &ConstraintSet,
-    progress: &ProgressSet,
-    calendar: &CalendarMath,
     offsets: &[Option<OffsetTask>],
     instants: &mut [Option<TaskInstants>],
 ) -> Result<TaskInstants, ScheduleError> {
+    let ScheduleContext {
+        hierarchy,
+        graph,
+        constraints,
+        progress,
+        calendar,
+    } = *context;
     if let Some(calculated) = &instants[index] {
         return Ok(calculated.clone());
     }
@@ -1198,18 +1229,7 @@ fn derive_task_instants(
     } else {
         let calculated_children = hierarchy.children[index]
             .iter()
-            .map(|&child| {
-                derive_task_instants(
-                    child,
-                    hierarchy,
-                    graph,
-                    constraints,
-                    progress,
-                    calendar,
-                    offsets,
-                    instants,
-                )
-            })
+            .map(|&child| derive_task_instants(context, child, offsets, instants))
             .collect::<Result<Vec<_>, _>>()?;
         TaskInstants {
             early_start: calculated_children
@@ -1583,7 +1603,7 @@ struct LeafGraph<'a> {
 impl<'a> LeafGraph<'a> {
     fn new(
         hierarchy: &'a TaskHierarchy<'a>,
-        dependencies: &[FinishStartDependency],
+        dependencies: &[Dependency],
     ) -> Result<Self, ScheduleError> {
         let mut task_indices = HashMap::new();
         let mut leaf_tasks = Vec::new();
@@ -1682,17 +1702,21 @@ impl<'a> LeafGraph<'a> {
         })
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn critical_path(
         &self,
-        remaining_start: &[i64],
-        early_start: &[i64],
-        early_finish: &[i64],
-        total_float: &[i64],
-        schedule_finish: i64,
+        passes: &PassOffsets,
         directly_violated: &[usize],
         completed: &[bool],
     ) -> Vec<usize> {
+        let PassOffsets {
+            remaining_start,
+            early_start,
+            early_finish,
+            total_float,
+            schedule_finish,
+            ..
+        } = passes;
+        let schedule_finish = *schedule_finish;
         let drives = |edge: &Edge, current: usize| -> bool {
             let anchor = match edge.dep_type {
                 DependencyType::FinishStart | DependencyType::FinishFinish => {
@@ -1805,7 +1829,19 @@ fn topological_order(
     Ok(order)
 }
 
-const MAX_CALENDAR_EXCEPTIONS: usize = 4000;
+pub const MAX_CALENDAR_EXCEPTIONS: usize = 4000;
+pub const FIRST_CALENDAR_EXCEPTION_YEAR: i32 = 2000;
+pub const LAST_CALENDAR_EXCEPTION_YEAR: i32 = 2100;
+
+pub fn calendar_exception_year_in_range(date: NaiveDate) -> bool {
+    (FIRST_CALENDAR_EXCEPTION_YEAR..=LAST_CALENDAR_EXCEPTION_YEAR).contains(&date.year())
+}
+
+pub fn calendar_exception_year_range_message() -> String {
+    format!(
+        "calendar exceptions must fall within years {FIRST_CALENDAR_EXCEPTION_YEAR}-{LAST_CALENDAR_EXCEPTION_YEAR}"
+    )
+}
 
 struct CalendarMath {
     working_weekdays: HashSet<Weekday>,
@@ -1847,15 +1883,15 @@ impl CalendarMath {
         if calendar.exceptions.len() > MAX_CALENDAR_EXCEPTIONS {
             return Err(invalid_calendar(
                 "calendar_too_many_exceptions",
-                "a job may define at most 4000 calendar exceptions",
+                format!("a job may define at most {MAX_CALENDAR_EXCEPTIONS} calendar exceptions"),
             ));
         }
         let mut exceptions = HashSet::with_capacity(calendar.exceptions.len());
         for &exception in &calendar.exceptions {
-            if !(2000..=2100).contains(&exception.year()) {
+            if !calendar_exception_year_in_range(exception) {
                 return Err(invalid_calendar(
                     "calendar_exception_out_of_range",
-                    "calendar exceptions must fall within years 2000-2100",
+                    calendar_exception_year_range_message(),
                 ));
             }
             if !exceptions.insert(exception) {

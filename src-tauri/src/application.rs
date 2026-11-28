@@ -1,21 +1,22 @@
 use std::collections::HashSet;
 use std::path::Path;
 
-use chrono::{Datelike, NaiveDate, SecondsFormat, Utc};
+use chrono::{NaiveDate, SecondsFormat, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-pub use crate::domain::{Baseline, FinishStartDependency, Job, JobStatus, Task};
+pub use crate::domain::{Baseline, Dependency, Job, JobStatus, Task};
 pub use crate::error::ApplicationError;
 use crate::gantt::{
     build_gantt_read_model, GanttBaselineSource, GanttBaselineTaskSource, GanttPredecessorLink,
     GanttPredecessorSource, GanttReadModel, GanttReadModelSource, GanttTaskSource,
 };
 use crate::scheduling::{
-    calculate_schedule_with_progress, CalendarWeekday, DependencyType, ScheduleInput,
-    ScheduleProgress, ScheduleTask, TaskConstraint, TaskProgress, WorkingCalendar,
+    calculate_schedule_with_progress, calendar_exception_year_in_range,
+    calendar_exception_year_range_message, CalendarWeekday, DependencyType, ScheduleInput,
+    ScheduleProgress, ScheduleTask, TaskConstraint, WorkingCalendar,
 };
-use crate::storage::SqliteStore;
+use crate::storage::{SqliteStore, StoredScheduleInputs};
 
 pub struct ApplicationService {
     store: SqliteStore,
@@ -136,7 +137,7 @@ pub struct TaskHierarchy {
     pub job_id: String,
     pub job_version: i64,
     pub tasks: Vec<Task>,
-    pub dependencies: Vec<FinishStartDependency>,
+    pub dependencies: Vec<Dependency>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -445,7 +446,12 @@ impl ApplicationService {
     }
 
     pub fn get_schedule(&self, job_id: &str) -> Result<GanttReadModel, ApplicationError> {
-        let (job, tasks, dependencies) = self.store.schedule_inputs(job_id)?;
+        let StoredScheduleInputs {
+            job,
+            tasks,
+            dependencies,
+            progress: progress_entries,
+        } = self.store.schedule_inputs(job_id)?;
         let schedule_start =
             job.schedule_start
                 .as_deref()
@@ -487,36 +493,6 @@ impl ApplicationService {
             .as_deref()
             .map(parse_constraint_date)
             .transpose()?;
-        let progress_entries = tasks
-            .iter()
-            .filter(|task| {
-                task.percent_complete.unwrap_or(0) != 0
-                    || task.actual_start.is_some()
-                    || task.actual_finish.is_some()
-            })
-            .map(|task| {
-                let percent = u8::try_from(task.percent_complete.unwrap_or(0)).map_err(|_| {
-                    ApplicationError::InvalidStoredData(format!(
-                        "task {} has an invalid percent complete",
-                        task.id
-                    ))
-                })?;
-                Ok(TaskProgress {
-                    task_id: task.id.clone(),
-                    percent_complete: percent,
-                    actual_start: task
-                        .actual_start
-                        .as_deref()
-                        .map(parse_constraint_date)
-                        .transpose()?,
-                    actual_finish: task
-                        .actual_finish
-                        .as_deref()
-                        .map(parse_constraint_date)
-                        .transpose()?,
-                })
-            })
-            .collect::<Result<Vec<_>, ApplicationError>>()?;
         let progress = ScheduleProgress {
             data_date,
             entries: progress_entries,
@@ -535,7 +511,7 @@ impl ApplicationService {
                     .collect(),
                 dependencies: dependencies
                     .iter()
-                    .map(|dependency| crate::scheduling::FinishStartDependency {
+                    .map(|dependency| crate::scheduling::Dependency {
                         predecessor_task_id: dependency.predecessor_task_id.clone(),
                         successor_task_id: dependency.successor_task_id.clone(),
                         dependency_type: dependency.dependency_type,
@@ -958,11 +934,11 @@ fn validate_calendar_exception_year(value: &str) -> Result<(), ApplicationError>
             message: "must be an ISO date-only value".into(),
         }
     })?;
-    if !(2000..=2100).contains(&date.year()) {
+    if !calendar_exception_year_in_range(date) {
         return Err(ApplicationError::ValidationFailed {
             code: "calendar_exception_out_of_range",
             field: "date",
-            message: "calendar exceptions must fall within years 2000-2100".into(),
+            message: calendar_exception_year_range_message(),
         });
     }
     Ok(())

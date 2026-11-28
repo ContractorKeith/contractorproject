@@ -5,7 +5,9 @@ use contractorproject_lib::application::{
     CreateTaskRequest, Job, UpdateJobDataDateRequest, UpdateScheduleRequest,
     UpdateTaskDurationRequest, UpdateTaskProgressRequest, VerifyRestoreRequest,
 };
-use contractorproject_lib::scheduling::{CalendarWeekday, DependencyType, WorkingCalendar};
+use contractorproject_lib::scheduling::{
+    CalendarWeekday, DependencyType, WorkingCalendar, MAX_CALENDAR_EXCEPTIONS,
+};
 use rusqlite::Connection;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -757,12 +759,12 @@ fn an_out_of_range_year_is_rejected_on_a_start_less_job() {
 }
 
 #[test]
-fn the_per_job_cap_holds_at_the_command_boundary() {
+fn the_scheduler_exception_cap_holds_at_the_command_boundary() {
     let temp = tempfile::tempdir().expect("temp");
     let path = temp.path().join("contractorproject.sqlite3");
     let service = ApplicationService::open(&path).expect("open");
     let (job_id, _task_id) = job_with_leaf(&service);
-    seed_exceptions(&path, &job_id, 3999);
+    seed_exceptions(&path, &job_id, MAX_CALENDAR_EXCEPTIONS - 1);
     let version = job_state(&service, &job_id).version;
     service
         .add_calendar_exception(
@@ -773,8 +775,11 @@ fn the_per_job_cap_holds_at_the_command_boundary() {
                 expected_job_version: version,
             },
         )
-        .expect("4000th accepted");
-    assert_eq!(calendar_exception_count(&path), 4000);
+        .expect("exception at the cap accepted");
+    assert_eq!(
+        calendar_exception_count(&path),
+        MAX_CALENDAR_EXCEPTIONS as i64
+    );
     let version = job_state(&service, &job_id).version;
     let error = service
         .add_calendar_exception(
@@ -785,7 +790,7 @@ fn the_per_job_cap_holds_at_the_command_boundary() {
                 expected_job_version: version,
             },
         )
-        .expect_err("4001st rejected");
+        .expect_err("exception past the cap rejected");
     assert!(matches!(
         error,
         ApplicationError::ValidationFailed {
@@ -793,7 +798,10 @@ fn the_per_job_cap_holds_at_the_command_boundary() {
             ..
         }
     ));
-    assert_eq!(calendar_exception_count(&path), 4000);
+    assert_eq!(
+        calendar_exception_count(&path),
+        MAX_CALENDAR_EXCEPTIONS as i64
+    );
 }
 
 #[test]
