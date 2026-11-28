@@ -88,7 +88,7 @@ impl DependencyType {
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct FinishStartDependency {
+pub struct Dependency {
     pub predecessor_task_id: String,
     pub successor_task_id: String,
     #[serde(default)]
@@ -102,7 +102,7 @@ pub struct ScheduleInput {
     pub schedule_start: NaiveDate,
     pub calendar: WorkingCalendar,
     pub tasks: Vec<ScheduleTask>,
-    pub dependencies: Vec<FinishStartDependency>,
+    pub dependencies: Vec<Dependency>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -1583,7 +1583,7 @@ struct LeafGraph<'a> {
 impl<'a> LeafGraph<'a> {
     fn new(
         hierarchy: &'a TaskHierarchy<'a>,
-        dependencies: &[FinishStartDependency],
+        dependencies: &[Dependency],
     ) -> Result<Self, ScheduleError> {
         let mut task_indices = HashMap::new();
         let mut leaf_tasks = Vec::new();

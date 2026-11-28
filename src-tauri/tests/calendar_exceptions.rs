@@ -3,8 +3,8 @@ use std::collections::HashSet;
 use chrono::{Datelike, Duration, NaiveDate, NaiveDateTime, Weekday};
 use contractorproject_lib::scheduling::{
     calculate_schedule, calculate_schedule_with_constraints, calculate_schedule_with_progress,
-    CalendarWeekday, DependencyType, FinishStartDependency, ScheduleInput, ScheduleProgress,
-    ScheduleTask, TaskConstraint, TaskProgress, WorkingCalendar,
+    CalendarWeekday, Dependency, DependencyType, ScheduleInput, ScheduleProgress, ScheduleTask,
+    TaskConstraint, TaskProgress, WorkingCalendar,
 };
 
 fn date(value: &str) -> NaiveDate {
@@ -44,8 +44,8 @@ fn task(id: &str, duration_minutes: i64) -> ScheduleTask {
     }
 }
 
-fn fs(predecessor: &str, successor: &str, lag_minutes: i64) -> FinishStartDependency {
-    FinishStartDependency {
+fn fs(predecessor: &str, successor: &str, lag_minutes: i64) -> Dependency {
+    Dependency {
         predecessor_task_id: predecessor.into(),
         successor_task_id: successor.into(),
         dependency_type: DependencyType::FinishStart,
@@ -53,8 +53,8 @@ fn fs(predecessor: &str, successor: &str, lag_minutes: i64) -> FinishStartDepend
     }
 }
 
-fn dep(pred: &str, succ: &str, kind: DependencyType, lag: i64) -> FinishStartDependency {
-    FinishStartDependency {
+fn dep(pred: &str, succ: &str, kind: DependencyType, lag: i64) -> Dependency {
+    Dependency {
         predecessor_task_id: pred.into(),
         successor_task_id: succ.into(),
         dependency_type: kind,
@@ -408,7 +408,7 @@ fn closed_form_and_iterative_offsets_agree_over_a_chain_of_working_days() {
 
     let count = 30usize;
     let tasks: Vec<ScheduleTask> = (0..count).map(|i| task(&format!("t{i:02}"), 480)).collect();
-    let dependencies: Vec<FinishStartDependency> = (1..count)
+    let dependencies: Vec<Dependency> = (1..count)
         .map(|i| fs(&format!("t{:02}", i - 1), &format!("t{i:02}"), 0))
         .collect();
 

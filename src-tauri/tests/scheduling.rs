@@ -1,9 +1,9 @@
 use chrono::{Datelike, NaiveDate, NaiveDateTime, Weekday};
 use contractorproject_lib::scheduling::{
     calculate_schedule, calculate_schedule_with_constraints, calculate_schedule_with_progress,
-    CalendarGap, CalendarWeekday, DependencyType, FinishStartDependency, LateFinishLimit,
-    ScheduleDriver, ScheduleError, ScheduleInput, ScheduleProgress, ScheduleResult, ScheduleTask,
-    TaskConstraint, TaskExplanation, TaskProgress, WorkingCalendar,
+    CalendarGap, CalendarWeekday, Dependency, DependencyType, LateFinishLimit, ScheduleDriver,
+    ScheduleError, ScheduleInput, ScheduleProgress, ScheduleResult, ScheduleTask, TaskConstraint,
+    TaskExplanation, TaskProgress, WorkingCalendar,
 };
 
 fn at(date: &str, time: &str) -> NaiveDateTime {
@@ -68,7 +68,7 @@ fn summary(id: &str) -> ScheduleTask {
     }
 }
 
-fn fs(predecessor: &str, successor: &str, lag_minutes: i64) -> FinishStartDependency {
+fn fs(predecessor: &str, successor: &str, lag_minutes: i64) -> Dependency {
     dep(
         predecessor,
         successor,
@@ -82,8 +82,8 @@ fn dep(
     successor: &str,
     dependency_type: DependencyType,
     lag_minutes: i64,
-) -> FinishStartDependency {
-    FinishStartDependency {
+) -> Dependency {
+    Dependency {
         predecessor_task_id: predecessor.into(),
         successor_task_id: successor.into(),
         dependency_type,
@@ -733,10 +733,7 @@ fn rejects_a_hierarchy_deeper_than_the_supported_wbs_limit() {
     assert_eq!(error.code(), "task_hierarchy_too_deep");
 }
 
-fn progress_input(
-    tasks: Vec<ScheduleTask>,
-    dependencies: Vec<FinishStartDependency>,
-) -> ScheduleInput {
+fn progress_input(tasks: Vec<ScheduleTask>, dependencies: Vec<Dependency>) -> ScheduleInput {
     ScheduleInput {
         schedule_start: NaiveDate::from_ymd_opt(2026, 1, 5).expect("fixture date"),
         calendar: standard_calendar(),
@@ -1207,7 +1204,7 @@ fn rejects_normalized_actual_date_inversion() {
     assert_eq!(error.code(), "progress_normalized_order");
 }
 
-fn ss(predecessor: &str, successor: &str, lag_minutes: i64) -> FinishStartDependency {
+fn ss(predecessor: &str, successor: &str, lag_minutes: i64) -> Dependency {
     dep(
         predecessor,
         successor,
@@ -1216,7 +1213,7 @@ fn ss(predecessor: &str, successor: &str, lag_minutes: i64) -> FinishStartDepend
     )
 }
 
-fn ff(predecessor: &str, successor: &str, lag_minutes: i64) -> FinishStartDependency {
+fn ff(predecessor: &str, successor: &str, lag_minutes: i64) -> Dependency {
     dep(
         predecessor,
         successor,
@@ -1225,7 +1222,7 @@ fn ff(predecessor: &str, successor: &str, lag_minutes: i64) -> FinishStartDepend
     )
 }
 
-fn sf(predecessor: &str, successor: &str, lag_minutes: i64) -> FinishStartDependency {
+fn sf(predecessor: &str, successor: &str, lag_minutes: i64) -> Dependency {
     dep(
         predecessor,
         successor,
@@ -1455,7 +1452,7 @@ fn default_dependency_type_is_byte_identical_to_finish_start() {
     .expect("explicit FS schedule");
     let defaulted = calculate_schedule(&progress_input(
         vec![task("A", 480), task("B", 480)],
-        vec![FinishStartDependency {
+        vec![Dependency {
             predecessor_task_id: "A".into(),
             successor_task_id: "B".into(),
             dependency_type: DependencyType::default(),
@@ -1468,10 +1465,21 @@ fn default_dependency_type_is_byte_identical_to_finish_start() {
 
 #[test]
 fn json_without_dependency_type_deserializes_as_finish_start() {
-    let dependency: FinishStartDependency =
+    let dependency: Dependency =
         serde_json::from_str(r#"{"predecessorTaskId":"A","successorTaskId":"B","lagMinutes":0}"#)
             .expect("dependency without a type");
     assert_eq!(dependency.dependency_type, DependencyType::FinishStart);
+}
+
+#[test]
+fn dependency_wire_shape_round_trips_with_camel_case_fields() {
+    let wire =
+        r#"{"predecessorTaskId":"A","successorTaskId":"B","dependencyType":"SS","lagMinutes":-60}"#;
+    let dependency: Dependency = serde_json::from_str(wire).expect("scheduler dependency");
+    assert_eq!(serde_json::to_string(&dependency).expect("serialize"), wire);
+    let stored: contractorproject_lib::application::Dependency =
+        serde_json::from_str(wire).expect("application dependency");
+    assert_eq!(serde_json::to_string(&stored).expect("serialize"), wire);
 }
 
 #[test]
@@ -2465,7 +2473,7 @@ fn scheduled_limit(result: &ScheduleResult, id: &str) -> LateFinishLimit {
     }
 }
 
-fn rich_explanation_case() -> (Vec<ScheduleTask>, Vec<FinishStartDependency>) {
+fn rich_explanation_case() -> (Vec<ScheduleTask>, Vec<Dependency>) {
     (
         vec![
             summary("S"),
@@ -2481,7 +2489,7 @@ fn rich_explanation_case() -> (Vec<ScheduleTask>, Vec<FinishStartDependency>) {
 
 fn rich_explanation_result(
     tasks: Vec<ScheduleTask>,
-    dependencies: Vec<FinishStartDependency>,
+    dependencies: Vec<Dependency>,
 ) -> ScheduleResult {
     calculate_schedule_with_progress(
         &ScheduleInput {

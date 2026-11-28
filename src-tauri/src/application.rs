@@ -5,7 +5,7 @@ use chrono::{Datelike, NaiveDate, SecondsFormat, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-pub use crate::domain::{Baseline, FinishStartDependency, Job, JobStatus, Task};
+pub use crate::domain::{Baseline, Dependency, Job, JobStatus, Task};
 pub use crate::error::ApplicationError;
 use crate::gantt::{
     build_gantt_read_model, GanttBaselineSource, GanttBaselineTaskSource, GanttPredecessorLink,
@@ -136,7 +136,7 @@ pub struct TaskHierarchy {
     pub job_id: String,
     pub job_version: i64,
     pub tasks: Vec<Task>,
-    pub dependencies: Vec<FinishStartDependency>,
+    pub dependencies: Vec<Dependency>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -535,7 +535,7 @@ impl ApplicationService {
                     .collect(),
                 dependencies: dependencies
                     .iter()
-                    .map(|dependency| crate::scheduling::FinishStartDependency {
+                    .map(|dependency| crate::scheduling::Dependency {
                         predecessor_task_id: dependency.predecessor_task_id.clone(),
                         successor_task_id: dependency.successor_task_id.clone(),
                         dependency_type: dependency.dependency_type,

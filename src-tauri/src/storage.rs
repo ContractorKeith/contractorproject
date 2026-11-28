@@ -17,10 +17,10 @@ use crate::application::{
     UpdateTaskDurationRequest, UpdateTaskProgressRequest, MAX_AUDIT_SUMMARY_CHARACTERS,
     MAX_CLIENT_NAME_CHARACTERS, MAX_COMMAND_ID_CHARACTERS,
 };
-use crate::domain::{Baseline, FinishStartDependency, Job, JobStatus, Task};
+use crate::domain::{Baseline, Dependency, Job, JobStatus, Task};
 use crate::error::ApplicationError;
 use crate::scheduling::{
-    calculate_schedule_with_progress, DependencyType, FinishStartDependency as ScheduleDependency,
+    calculate_schedule_with_progress, Dependency as ScheduleDependency, DependencyType,
     ScheduleInput, ScheduleProgress, ScheduleResult, ScheduleTask, TaskConstraint, TaskProgress,
     WorkingCalendar,
 };
@@ -416,7 +416,7 @@ impl SqliteStore {
     pub(crate) fn list_tasks(
         &self,
         job_id: &str,
-    ) -> Result<(i64, Vec<Task>, Vec<FinishStartDependency>), ApplicationError> {
+    ) -> Result<(i64, Vec<Task>, Vec<Dependency>), ApplicationError> {
         let mut connection = self.connection()?;
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Deferred)?;
         let hierarchy = read_task_hierarchy(&transaction, job_id)?;
@@ -427,7 +427,7 @@ impl SqliteStore {
     pub(crate) fn schedule_inputs(
         &self,
         job_id: &str,
-    ) -> Result<(Job, Vec<Task>, Vec<FinishStartDependency>), ApplicationError> {
+    ) -> Result<(Job, Vec<Task>, Vec<Dependency>), ApplicationError> {
         let mut connection = self.connection()?;
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Deferred)?;
         let job = read_job(&transaction, job_id)?;
@@ -634,7 +634,7 @@ impl SqliteStore {
         request: &ReorderTaskRequest,
         updated_at: &str,
         context: &CommandContext,
-    ) -> Result<(String, i64, Vec<Task>, Vec<FinishStartDependency>), ApplicationError> {
+    ) -> Result<(String, i64, Vec<Task>, Vec<Dependency>), ApplicationError> {
         let mut connection = self.connection()?;
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
         ensure_command_is_new(&transaction, context)?;
@@ -1238,7 +1238,7 @@ impl SqliteStore {
         dependency_type: DependencyType,
         updated_at: &str,
         context: &CommandContext,
-    ) -> Result<(i64, Vec<Task>, Vec<FinishStartDependency>), ApplicationError> {
+    ) -> Result<(i64, Vec<Task>, Vec<Dependency>), ApplicationError> {
         let mut connection = self.connection()?;
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
         ensure_command_is_new(&transaction, context)?;
@@ -1324,7 +1324,7 @@ impl SqliteStore {
         dependency_type: DependencyType,
         updated_at: &str,
         context: &CommandContext,
-    ) -> Result<(i64, Vec<Task>, Vec<FinishStartDependency>), ApplicationError> {
+    ) -> Result<(i64, Vec<Task>, Vec<Dependency>), ApplicationError> {
         let mut connection = self.connection()?;
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
         ensure_command_is_new(&transaction, context)?;
@@ -3379,7 +3379,7 @@ fn read_job(connection: &Connection, job_id: &str) -> Result<Job, ApplicationErr
 fn read_task_hierarchy(
     connection: &Connection,
     job_id: &str,
-) -> Result<(i64, Vec<Task>, Vec<FinishStartDependency>), ApplicationError> {
+) -> Result<(i64, Vec<Task>, Vec<Dependency>), ApplicationError> {
     let job_version = connection
         .query_row("SELECT version FROM jobs WHERE id = ?1", [job_id], |row| {
             row.get::<_, i64>(0)
@@ -3436,7 +3436,7 @@ fn read_task_hierarchy(
     let dependencies = rows
         .into_iter()
         .map(|(predecessor, successor, dependency_type, lag)| {
-            Ok(FinishStartDependency {
+            Ok(Dependency {
                 predecessor_task_id: predecessor,
                 successor_task_id: successor,
                 dependency_type: parse_dependency_type(&dependency_type)?,

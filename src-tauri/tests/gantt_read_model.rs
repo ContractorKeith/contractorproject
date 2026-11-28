@@ -8,8 +8,8 @@ use contractorproject_lib::gantt::{
 };
 use contractorproject_lib::scheduling::{
     calculate_schedule, calculate_schedule_with_constraints, calculate_schedule_with_progress,
-    CalendarWeekday, DependencyType, FinishStartDependency, ScheduleInput, ScheduleProgress,
-    ScheduleTask, TaskConstraint, TaskProgress, WorkingCalendar,
+    CalendarWeekday, Dependency, DependencyType, ScheduleInput, ScheduleProgress, ScheduleTask,
+    TaskConstraint, TaskProgress, WorkingCalendar,
 };
 use serde_json::json;
 
@@ -212,7 +212,7 @@ fn statused_schedule_projects_the_v4_progress_facts_and_data_date() {
                     duration_minutes: Some(480),
                 },
             ],
-            dependencies: vec![FinishStartDependency {
+            dependencies: vec![Dependency {
                 predecessor_task_id: "running".into(),
                 successor_task_id: "waiting".into(),
                 dependency_type: DependencyType::default(),
@@ -433,7 +433,7 @@ fn nested_schedule_exposes_stable_hierarchy_schedule_baseline_and_predecessors()
                 duration_minutes: Some(480),
             },
         ],
-        dependencies: vec![FinishStartDependency {
+        dependencies: vec![Dependency {
             predecessor_task_id: "layout".into(),
             successor_task_id: "excavate".into(),
             dependency_type: DependencyType::default(),
@@ -1209,7 +1209,7 @@ fn data_date_driver_and_successor_limit_serialize_the_exact_wire_shape() {
                     duration_minutes: Some(480),
                 },
             ],
-            dependencies: vec![FinishStartDependency {
+            dependencies: vec![Dependency {
                 predecessor_task_id: "A".into(),
                 successor_task_id: "B".into(),
                 dependency_type: DependencyType::FinishStart,
@@ -1283,7 +1283,7 @@ fn calendar_gap_serializes_its_ascending_endpoints_and_count() {
                     duration_minutes: Some(480),
                 },
             ],
-            dependencies: vec![FinishStartDependency {
+            dependencies: vec![Dependency {
                 predecessor_task_id: "A".into(),
                 successor_task_id: "B".into(),
                 dependency_type: DependencyType::FinishStart,
