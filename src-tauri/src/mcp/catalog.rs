@@ -423,6 +423,53 @@ mod tests {
         }
     }
 
+    fn documented_signature(tool: &ToolSpec) -> String {
+        let parameters: Vec<String> = tool
+            .fields
+            .iter()
+            .filter(|field| field.name != COMMAND_ID.name)
+            .map(|field| match field.required {
+                true => field.name.to_string(),
+                false => format!("{}?", field.name),
+            })
+            .collect();
+        format!("{}({})", tool.name, parameters.join(", "))
+    }
+
+    fn local_api_tool_list() -> Vec<(Access, String)> {
+        let doc = include_str!("../../../docs/LOCAL_API.md");
+        let shipped = doc
+            .split("\n## Tools (shipped)\n")
+            .nth(1)
+            .expect("LOCAL_API.md has a Tools (shipped) section");
+        let shipped = shipped.split("\n## ").next().unwrap_or(shipped);
+        let mut access = None;
+        let mut listed = Vec::new();
+        for line in shipped.lines() {
+            if line.starts_with("### Read") {
+                access = Some(Access::Read);
+            } else if line.starts_with("### Write") {
+                access = Some(Access::Write);
+            } else if let Some(entry) = line.strip_prefix("- `") {
+                let signature = entry.split('`').next().unwrap_or_default();
+                listed.push((
+                    access.expect("a tool under a Read or Write heading"),
+                    signature.into(),
+                ));
+            }
+        }
+        listed
+    }
+
+    #[test]
+    fn local_api_doc_lists_exactly_the_catalog_tools() {
+        let catalog: Vec<(Access, String)> = tools()
+            .iter()
+            .map(|tool| (tool.access(), documented_signature(tool)))
+            .collect();
+        assert_eq!(local_api_tool_list(), catalog);
+    }
+
     #[test]
     fn the_read_only_hint_follows_the_handler() {
         for tool in tools() {

@@ -54,6 +54,10 @@ is a follow-up.
 
 ## Tools (shipped)
 
+The test `local_api_doc_lists_exactly_the_catalog_tools` in
+`src-tauri/src/mcp/catalog.rs` fails when this list, its Read/Write grouping,
+or a tool's parameters differ from the helper's catalog.
+
 ### Read (both modes)
 
 - `list_jobs(status?, limit?, offset?)` — draft by default; `{ items, totalCount, limit, offset }`, default 50, max 200
