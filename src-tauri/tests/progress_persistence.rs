@@ -1,6 +1,3 @@
-// Integration coverage for issue #38: durable audited data-date and task
-// progress persistence, validated through the pure scheduler before commit.
-
 use contractorproject_lib::application::{ApplicationError, Job, TaskConstraintKind, TaskMutation};
 use contractorproject_lib::application::{
     ApplicationService, CommandActor, CommandContext, CreateBackupRequest, CreateJobRequest,
@@ -75,7 +72,6 @@ fn command_log_count(path: &std::path::Path) -> i64 {
         .expect("count command log")
 }
 
-/// A single leaf task's persisted progress columns and version.
 fn task_progress_row(
     path: &std::path::Path,
     task_id: &str,
@@ -101,7 +97,6 @@ fn job_row(path: &std::path::Path, job_id: &str) -> (Option<String>, i64) {
         .expect("read job row")
 }
 
-/// Creates a job with a Monday schedule start and one 480-minute leaf task.
 fn seed_scheduled_leaf(path: &std::path::Path) -> (ApplicationService, Job, TaskMutation) {
     let service = ApplicationService::open(path).expect("open service");
     let job = service
@@ -161,7 +156,6 @@ fn job_after(service: &ApplicationService, job_id: &str) -> Job {
 
 #[test]
 fn migration_v6_adds_progress_columns_on_fresh_and_existing_v5_database() {
-    // Fresh database applies v6 and later migrations with the nullable columns.
     let fresh = tempfile::tempdir().expect("temp");
     let fresh_path = fresh.path().join("contractorproject.sqlite3");
     let _service = ApplicationService::open(&fresh_path).expect("open fresh");
@@ -189,7 +183,6 @@ fn migration_v6_adds_progress_columns_on_fresh_and_existing_v5_database() {
         .expect("task progress columns");
     assert_eq!(task_columns, 3);
 
-    // An existing exact-v5 database migrates forward while preserving its rows.
     let existing = tempfile::tempdir().expect("temp");
     let existing_path = existing.path().join("contractorproject.sqlite3");
     write_exact_v5_database(&existing_path, "job-v5");
@@ -207,7 +200,6 @@ fn migration_v6_adds_progress_columns_on_fresh_and_existing_v5_database() {
     assert_eq!(leaf.percent_complete, None);
     assert_eq!(leaf.actual_start, None);
     assert_eq!(leaf.actual_finish, None);
-    // The pre-migration backup retained the original v5 snapshot untouched.
     let backup_path =
         existing_path.with_file_name("contractorproject.sqlite3.pre-migration-v6.bak");
     let backup_version: i64 =
@@ -248,7 +240,6 @@ fn data_date_is_versioned_audited_and_persisted() {
         .expect("data date audit summary");
     assert_eq!(summary, "updated job data date");
 
-    // A stale job version is rejected without drift.
     let (_, version_before) = job_row(&path, &job.id);
     let audit_before = command_log_count(&path);
     let conflict = service
@@ -265,7 +256,6 @@ fn data_date_is_versioned_audited_and_persisted() {
     assert_eq!(job_row(&path, &job.id).1, version_before);
     assert_eq!(command_log_count(&path), audit_before);
 
-    // Clearing persists across a restart.
     let cleared = service
         .update_job_data_date(
             command_context(),
@@ -327,7 +317,6 @@ fn task_progress_round_trips_and_survives_restart_with_identical_projection() {
         .expect("progress audit summary");
     assert_eq!(summary, "updated task progress");
 
-    // The statused projection reflects the persisted progress and data date.
     let projection_before = service.get_schedule(&job.id).expect("projection");
     assert!(projection_before.data_date.is_some());
     let leaf_row = projection_before
@@ -345,7 +334,6 @@ fn task_progress_round_trips_and_survives_restart_with_identical_projection() {
     assert_eq!(row.1.as_deref(), Some("2026-08-17"));
     assert_eq!(row.2, None);
     let projection_after = reopened.get_schedule(&job.id).expect("projection after");
-    // The statused projection is identical after a restart.
     assert_eq!(projection_after.rows, projection_before.rows);
     assert_eq!(projection_after.data_date, projection_before.data_date);
     assert_eq!(
@@ -353,7 +341,6 @@ fn task_progress_round_trips_and_survives_restart_with_identical_projection() {
         projection_before.schedule_finish
     );
 
-    // Clearing nulls every progress column back to unstatused.
     let cleared = reopened
         .update_task_progress(
             command_context(),
@@ -379,7 +366,6 @@ fn scheduler_progress_rejections_surface_atomically_at_the_boundary() {
     let path = temp.path().join("contractorproject.sqlite3");
     let (service, job, leaf) = seed_scheduled_leaf(&path);
 
-    // Case 1: progress without a data date is rejected by the scheduler.
     let before_row = task_progress_row(&path, &leaf.task.id);
     let before_audit = command_log_count(&path);
     let error = service
@@ -400,7 +386,6 @@ fn scheduler_progress_rejections_surface_atomically_at_the_boundary() {
     assert_eq!(task_progress_row(&path, &leaf.task.id), before_row);
     assert_eq!(command_log_count(&path), before_audit);
 
-    // Set a data date so the remaining rejections exercise cross-field rules.
     let job = service
         .update_job_data_date(
             command_context(),
@@ -412,7 +397,6 @@ fn scheduler_progress_rejections_surface_atomically_at_the_boundary() {
         )
         .expect("data date");
 
-    // Case 2: an actual after the data date is rejected.
     let before_row = task_progress_row(&path, &leaf.task.id);
     let before_audit = command_log_count(&path);
     let error = service
@@ -433,7 +417,6 @@ fn scheduler_progress_rejections_surface_atomically_at_the_boundary() {
     assert_eq!(task_progress_row(&path, &leaf.task.id), before_row);
     assert_eq!(command_log_count(&path), before_audit);
 
-    // Case 3: an unknown task is rejected before any write.
     let error = service
         .update_task_progress(
             command_context(),
@@ -488,7 +471,6 @@ fn milestone_and_summary_progress_are_rejected_without_drift() {
         )
         .expect("data date");
 
-    // A milestone (zero duration) rejects a partial percent from the scheduler.
     let milestone = service
         .create_task(
             command_context(),
@@ -530,7 +512,6 @@ fn milestone_and_summary_progress_are_rejected_without_drift() {
     assert_eq!(task_progress_row(&path, &milestone.task.id).0, None);
     assert_eq!(command_log_count(&path), before_audit);
 
-    // A summary task (has children) is rejected before schedule validation.
     let parent = service
         .create_task(
             command_context(),
@@ -693,8 +674,6 @@ fn clearing_the_data_date_with_persisted_progress_is_rejected_atomically() {
         )
         .expect("progress");
 
-    // A constraint edit still commits while valid progress is persisted,
-    // proving the shared validation helper loads progress without over-rejecting.
     let constrained = service
         .update_task_constraint(
             command_context(),
@@ -708,7 +687,6 @@ fn clearing_the_data_date_with_persisted_progress_is_rejected_atomically() {
         )
         .expect("constraint edit with progress present");
 
-    // Clearing the data date is rejected because the persisted entry needs one.
     let (data_date_before, job_version_before) = job_row(&path, &job.id);
     assert_eq!(data_date_before.as_deref(), Some("2026-08-18"));
     let audit_before = command_log_count(&path);
@@ -730,7 +708,6 @@ fn clearing_the_data_date_with_persisted_progress_is_rejected_atomically() {
 
 #[test]
 fn backup_and_restore_verification_accept_v6_and_exact_v5_snapshots() {
-    // A live v6 database carrying a data date and progress verifies as a backup.
     let temp = tempfile::tempdir().expect("temp");
     let path = temp.path().join("contractorproject.sqlite3");
     let (service, job, leaf) = seed_scheduled_leaf(&path);
@@ -766,8 +743,6 @@ fn backup_and_restore_verification_accept_v6_and_exact_v5_snapshots() {
         .expect("verify v6 backup");
     assert!(backup.verified);
 
-    // An exact-v5 snapshot is still accepted by the restore preflight and the
-    // owned target migrates forward to the current schema.
     let v5_dir = tempfile::tempdir().expect("temp");
     let v5_path = v5_dir.path().join("v5.backup.sqlite3");
     write_exact_v5_database(&v5_path, "job-v5");
@@ -803,7 +778,6 @@ fn milestone_conversion_rejects_incompatible_progress_without_drift() {
             },
         )
         .expect("data date");
-    // A partial-percent leaf cannot be converted to a milestone.
     let progress = service
         .update_task_progress(
             command_context(),
@@ -874,7 +848,6 @@ fn milestone_conversion_allows_a_complete_leaf_with_equal_actuals() {
             },
         )
         .expect("data date");
-    // A leaf completed on a single working day has equal actual start and finish.
     let progress = service
         .update_task_progress(
             command_context(),
@@ -922,7 +895,6 @@ fn calendar_narrowing_under_persisted_weekend_actuals_is_rejected_atomically() {
             },
         )
         .expect("job");
-    // A seven-day calendar makes Saturday/Sunday valid working days.
     let job = service
         .update_schedule(
             command_context(),
@@ -966,7 +938,6 @@ fn calendar_narrowing_under_persisted_weekend_actuals_is_rejected_atomically() {
             },
         )
         .expect("data date");
-    // A leaf completed across the weekend has Saturday/Sunday actuals.
     let progress = service
         .update_task_progress(
             command_context(),
@@ -982,8 +953,6 @@ fn calendar_narrowing_under_persisted_weekend_actuals_is_rejected_atomically() {
         )
         .expect("weekend completion");
 
-    // Narrowing to Monday-Friday inverts the normalized actual window and the
-    // scheduler rejects it; the calendar, version, and audit log are untouched.
     let (calendar_before, version_before) = job_calendar_and_version(&path, &job.id);
     let audit_before = command_log_count(&path);
     let error = service
@@ -1034,7 +1003,6 @@ fn a_still_valid_calendar_change_commits_with_progress_present() {
             },
         )
         .expect("progress");
-    // An earlier start time keeps every actual and the data date valid.
     let updated = service
         .update_schedule(
             command_context(),
@@ -1146,7 +1114,6 @@ fn progress_on_a_duration_less_leaf_reports_duration_required() {
             },
         )
         .expect("schedule");
-    // A freshly created leaf carries no duration yet.
     let leaf = service
         .create_task(
             command_context(),
@@ -1183,10 +1150,6 @@ fn progress_on_a_duration_less_leaf_reports_duration_required() {
 
 #[test]
 fn calendar_narrowing_is_rejected_even_with_a_pre_existing_duration_less_task() {
-    // Abuse case: a valid statused seven-day job with weekend actuals, plus a
-    // fresh duration-less WBS row. Narrowing to Monday-Friday must still be
-    // rejected for the progress-class failure it causes, not silently accepted
-    // because an unrelated structural defect makes the current state invalid.
     let temp = tempfile::tempdir().expect("temp");
     let path = temp.path().join("contractorproject.sqlite3");
     let service = ApplicationService::open(&path).expect("open");
@@ -1256,7 +1219,6 @@ fn calendar_narrowing_is_rejected_even_with_a_pre_existing_duration_less_task() 
             },
         )
         .expect("weekend completion");
-    // A fresh duration-less WBS row makes the current stored schedule invalid.
     let unsized_row = service
         .create_task(
             command_context(),
@@ -1298,8 +1260,6 @@ fn calendar_narrowing_is_rejected_even_with_a_pre_existing_duration_less_task() 
 
 #[test]
 fn schedule_edits_commit_over_pre_existing_incomplete_tasks() {
-    // The ordinary setup flow adds WBS rows before their durations, then keeps
-    // adjusting the schedule. A duration-less leaf must not block that edit.
     let temp = tempfile::tempdir().expect("temp");
     let path = temp.path().join("contractorproject.sqlite3");
     let service = ApplicationService::open(&path).expect("open");
@@ -1323,7 +1283,6 @@ fn schedule_edits_commit_over_pre_existing_incomplete_tasks() {
             },
         )
         .expect("initial schedule");
-    // A freshly added leaf carries no duration yet.
     let task = service
         .create_task(
             command_context(),
@@ -1335,7 +1294,6 @@ fn schedule_edits_commit_over_pre_existing_incomplete_tasks() {
             },
         )
         .expect("task");
-    // Changing the calendar and schedule start still commits over that state.
     let updated = service
         .update_schedule(
             command_context(),
@@ -1384,8 +1342,6 @@ fn data_date_on_a_start_less_job_reports_schedule_start_required() {
     assert_eq!(command_log_count(&path), audit_before);
 }
 
-/// Writes an exact-v5 schema (migrations 1..5) with one leaf task, matching the
-/// DDL the migration path produces so the backup verifier accepts it as-is.
 fn write_exact_v5_database(path: &std::path::Path, job_id: &str) {
     let connection = Connection::open(path).expect("create v5");
     connection

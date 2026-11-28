@@ -1,7 +1,3 @@
-/* Focus-follow schedule-explanation panel (DESIGN.md §6 fact treatment). Hairline
-   frame, transparent ground, Condensed uppercase panel title, deterministic FACT
-   rows in Barlow 13px --color-text. No model-prose treatment here — that stays
-   reserved for the AI assistant layer. */
 .explanation-panel {
   margin-block-start: var(--space-3);
   padding: var(--space-3);
@@ -40,7 +36,6 @@
   gap: var(--space-1);
 }
 
-/* Deterministic facts: Barlow 13px --color-text (never the indented prose rule). */
 .explanation-panel__fact {
   margin: 0;
   font-family: var(--font-body);

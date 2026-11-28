@@ -1,7 +1,3 @@
-// Integration coverage for issue #43: durable immutable named baselines with
-// audited creation, snapshot immutability, single-default selection, and
-// verified backup/restore acceptance of the v7 schema.
-
 use contractorproject_lib::application::{
     AddDependencyRequest, ApplicationError, ApplicationService, ArchiveJobRequest, Baseline,
     CommandActor, CommandContext, CreateBackupRequest, CreateBaselineRequest, CreateJobRequest,
@@ -42,8 +38,6 @@ fn working_calendar() -> WorkingCalendar {
     }
 }
 
-/// Creates a job with a Monday schedule start and one 480-minute leaf task.
-/// Returns the service, the job id, and the leaf task id at its current version.
 fn seed_scheduled_leaf(path: &std::path::Path) -> (ApplicationService, String, String, i64, i64) {
     let service = ApplicationService::open(path).expect("open service");
     let job = service
@@ -120,7 +114,6 @@ fn baseline_count(path: &std::path::Path) -> i64 {
         .expect("count baselines")
 }
 
-/// Snapshot rows for a baseline ordered by task id.
 fn baseline_rows(path: &std::path::Path, baseline_id: &str) -> Vec<(String, String, String, i64)> {
     let connection = Connection::open(path).expect("open baseline database");
     let mut statement = connection
@@ -140,7 +133,6 @@ fn baseline_rows(path: &std::path::Path, baseline_id: &str) -> Vec<(String, Stri
 
 #[test]
 fn migration_v7_adds_baseline_tables_on_fresh_and_existing_v6_database() {
-    // A fresh database applies migration v7 and later schema additions.
     let fresh = tempfile::tempdir().expect("temp");
     let fresh_path = fresh.path().join("contractorproject.sqlite3");
     let _service = ApplicationService::open(&fresh_path).expect("open fresh");
@@ -168,7 +160,6 @@ fn migration_v7_adds_baseline_tables_on_fresh_and_existing_v6_database() {
         .expect("default index");
     assert_eq!(default_index, 1);
 
-    // An existing exact-v6 database migrates forward while preserving its rows.
     let existing = tempfile::tempdir().expect("temp");
     let existing_path = existing.path().join("contractorproject.sqlite3");
     write_exact_v6_database(&existing_path, "job-v6");
@@ -185,7 +176,6 @@ fn migration_v7_adds_baseline_tables_on_fresh_and_existing_v6_database() {
         .list_baselines("job-v6")
         .expect("baselines")
         .is_empty());
-    // The pre-migration backup retained the original v6 snapshot untouched.
     let backup_path =
         existing_path.with_file_name("contractorproject.sqlite3.pre-migration-v7.bak");
     let backup_version: i64 =
@@ -216,7 +206,6 @@ fn create_baseline_snapshots_leaves_and_survives_restart() {
         .expect("create baseline");
     assert!(baseline.is_comparison_default);
     assert_eq!(baseline.name, "Original plan");
-    // Creation bumps the job version.
     assert_eq!(current_job_version(&path, &job_id), job_version + 1);
 
     let rows = baseline_rows(&path, &baseline.id);
@@ -230,7 +219,6 @@ fn create_baseline_snapshots_leaves_and_survives_restart() {
         )]
     );
 
-    // Reopen the store; the immutable snapshot is intact.
     drop(service);
     let reopened = ApplicationService::open(&path).expect("reopen");
     let listed = reopened.list_baselines(&job_id).expect("list");
@@ -324,8 +312,6 @@ fn setting_the_comparison_default_clears_the_previous_one() {
     assert!(!by_id(&first.id).is_comparison_default);
     assert!(by_id(&second.id).is_comparison_default);
 
-    // Re-selecting the already-default baseline is a legal audited no-op-shaped
-    // command that still bumps the job version.
     let repeat = service
         .set_baseline_comparison_default(
             command_context(),
@@ -376,7 +362,6 @@ fn duplicate_baseline_name_is_rejected_atomically() {
             ..
         }
     ));
-    // No second baseline, no version bump, no audit row.
     assert_eq!(baseline_count(&path), 1);
     assert_eq!(current_job_version(&path, &job_id), version_after);
     assert_eq!(command_log_count(&path), audits_after);
@@ -410,7 +395,6 @@ fn blank_baseline_name_is_rejected_without_writing() {
 
 #[test]
 fn uncalculable_schedule_rejects_baseline_creation_atomically() {
-    // A job without a schedule start cannot calculate, so no baseline is written.
     let temp = tempfile::tempdir().expect("temp");
     let path = temp.path().join("contractorproject.sqlite3");
     let service = ApplicationService::open(&path).expect("open service");
@@ -535,7 +519,6 @@ fn later_task_edits_leave_the_baseline_snapshot_unchanged() {
         .expect("baseline");
     let snapshot = baseline_rows(&path, &baseline.id);
 
-    // Change the task duration, which reschedules the live projection.
     service
         .update_task_duration(
             command_context(),
@@ -548,7 +531,6 @@ fn later_task_edits_leave_the_baseline_snapshot_unchanged() {
         )
         .expect("edit duration");
 
-    // The immutable baseline rows are byte-for-byte unchanged.
     assert_eq!(baseline_rows(&path, &baseline.id), snapshot);
     assert_eq!(
         snapshot,
@@ -577,7 +559,6 @@ fn verified_backup_and_clean_restore_accept_v7_and_exact_v6() {
         )
         .expect("baseline");
 
-    // A live v7 snapshot verifies and restores into a fresh app-data directory.
     let backup_dir = tempfile::tempdir().expect("temp");
     let backup_path = backup_dir.path().join("v7.backup.sqlite3");
     let backup = service
@@ -602,7 +583,6 @@ fn verified_backup_and_clean_restore_accept_v7_and_exact_v6() {
         .expect("restored version");
     assert_eq!(restored_version, 10);
 
-    // An exact-v6 snapshot is still accepted by the restore preflight.
     let v6_dir = tempfile::tempdir().expect("temp");
     let v6_path = v6_dir.path().join("v6.backup.sqlite3");
     write_exact_v6_database(&v6_path, "job-v6");
@@ -618,9 +598,6 @@ fn verified_backup_and_clean_restore_accept_v7_and_exact_v6() {
 
 #[test]
 fn baseline_snapshot_matches_the_gantt_projection_for_a_rich_schedule() {
-    // Exercise a summary with children, an FS dependency, an SNET constraint, a
-    // data date, and in-progress leaf progress, then lock the snapshot to the
-    // exact non-summary rows the Gantt projection produces.
     let temp = tempfile::tempdir().expect("temp");
     let path = temp.path().join("contractorproject.sqlite3");
     let service = ApplicationService::open(&path).expect("open service");
@@ -767,7 +744,6 @@ fn baseline_snapshot_matches_the_gantt_projection_for_a_rich_schedule() {
         .expect("baseline");
 
     let read_model = service.get_schedule(&job.id).expect("schedule projection");
-    // The projection includes a summary row we deliberately do not snapshot.
     assert!(read_model.rows.iter().any(|row| row.summary));
     let mut expected: Vec<(String, String, String, i64)> = read_model
         .rows
@@ -786,7 +762,6 @@ fn baseline_snapshot_matches_the_gantt_projection_for_a_rich_schedule() {
 
     let snapshot = baseline_rows(&path, &baseline.id);
     assert_eq!(snapshot, expected);
-    // The summary is absent from the snapshot even though it is in the projection.
     assert!(!snapshot.iter().any(|(id, ..)| *id == summary.task.id));
 }
 
@@ -819,7 +794,6 @@ fn baseline_commands_are_rejected_on_an_archived_job_and_survive_restore() {
         .expect("archive");
     let audits_after_archive = command_log_count(&path);
 
-    // create_baseline on an archived job is rejected with no rows or audit.
     let create_error = service
         .create_baseline(
             command_context(),
@@ -838,7 +812,6 @@ fn baseline_commands_are_rejected_on_an_archived_job_and_survive_restore() {
         }
     ));
 
-    // set_baseline_comparison_default on an archived job is likewise rejected.
     let select_error = service
         .set_baseline_comparison_default(
             command_context(),
@@ -859,7 +832,6 @@ fn baseline_commands_are_rejected_on_an_archived_job_and_survive_restore() {
     assert_eq!(baseline_count(&path), 1);
     assert_eq!(command_log_count(&path), audits_after_archive);
 
-    // Restoring the job leaves the baseline and its snapshot intact.
     service
         .restore_job(
             command_context(),
@@ -878,8 +850,6 @@ fn baseline_commands_are_rejected_on_an_archived_job_and_survive_restore() {
 
 #[test]
 fn get_schedule_projects_the_comparison_default_baseline_variance() {
-    // A baseline snapshot flows into the Gantt projection: after rescheduling
-    // the leaf longer, its comparison carries the exact Rust-derived variances.
     let temp = tempfile::tempdir().expect("temp");
     let path = temp.path().join("contractorproject.sqlite3");
     let (service, job_id, task_id, task_version, job_version) = seed_scheduled_leaf(&path);
@@ -895,7 +865,6 @@ fn get_schedule_projects_the_comparison_default_baseline_variance() {
         )
         .expect("baseline");
 
-    // Grow the leaf from 480 to 960 minutes, moving its finish a day later.
     service
         .update_task_duration(
             command_context(),
@@ -924,9 +893,6 @@ fn get_schedule_projects_the_comparison_default_baseline_variance() {
 
 #[test]
 fn get_schedule_drops_a_baseline_row_for_a_task_that_became_a_summary() {
-    // A leaf captured in the baseline that later gains children becomes a summary.
-    // Summaries stay derived-only, so its baseline comparison must be dropped and
-    // the newly added child (absent from the snapshot) reports a null comparison.
     let temp = tempfile::tempdir().expect("temp");
     let path = temp.path().join("contractorproject.sqlite3");
     let (service, job_id, parent_id, task_version, job_version) = seed_scheduled_leaf(&path);
@@ -942,7 +908,6 @@ fn get_schedule_drops_a_baseline_row_for_a_task_that_became_a_summary() {
         )
         .expect("baseline");
 
-    // Clear the leaf's duration so it can become a summary, then add a child.
     let cleared = service
         .update_task_duration(
             command_context(),
@@ -984,21 +949,17 @@ fn get_schedule_drops_a_baseline_row_for_a_task_that_became_a_summary() {
         .find(|row| row.task_id == parent_id)
         .expect("parent row");
     assert!(parent_row.summary);
-    // The former leaf is now a summary: no comparison despite its snapshot row.
     assert!(parent_row.baseline.is_none());
     let child_row = read_model
         .rows
         .iter()
         .find(|row| row.task_id == child.task.id)
         .expect("child row");
-    // The child was added after the baseline, so it has no comparison.
     assert!(child_row.baseline.is_none());
 }
 
 #[test]
 fn get_schedule_rejects_a_corrupt_baseline_instant_without_panicking() {
-    // A hand-edited non-canonical instant in the snapshot must surface as typed
-    // invalid stored data from the read path, never a panic.
     let temp = tempfile::tempdir().expect("temp");
     let path = temp.path().join("contractorproject.sqlite3");
     let (service, job_id, _task_id, _task_version, job_version) = seed_scheduled_leaf(&path);
@@ -1027,8 +988,6 @@ fn get_schedule_rejects_a_corrupt_baseline_instant_without_panicking() {
     assert!(matches!(error, ApplicationError::InvalidStoredData(_)));
 }
 
-/// Writes an exact-v6 database (schema migrations 1..6, data-date/progress
-/// columns present, no baseline tables) with one scheduled leaf.
 fn write_exact_v6_database(path: &std::path::Path, job_id: &str) {
     let connection = Connection::open(path).expect("create v6");
     connection
@@ -1143,8 +1102,6 @@ fn changing_a_dependency_type_leaves_baselines_intact_and_variance_computing() {
     let before = baseline_rows(&path, &baseline.id);
     assert_eq!(before.len(), 2);
 
-    // Replan: drop the FS link and add an SS link with negative lag. This
-    // reschedules B (from Tuesday to Monday) but must not touch the snapshot.
     let job_version = current_job_version(&path, &job.id);
     let unlinked = service
         .remove_dependency(
@@ -1172,10 +1129,8 @@ fn changing_a_dependency_type_leaves_baselines_intact_and_variance_computing() {
         )
         .expect("add SS");
 
-    // The immutable snapshot is byte-for-byte unchanged after the replan.
     assert_eq!(baseline_rows(&path, &baseline.id), before);
 
-    // Variance still computes for every leaf against the retained snapshot.
     let read_model = service.get_schedule(&job.id).expect("projection");
     assert!(read_model.baseline_id.is_some());
     for row in read_model.rows.iter().filter(|row| !row.summary) {

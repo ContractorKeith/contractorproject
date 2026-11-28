@@ -1,16 +1,3 @@
-//! `contractorproject-mcp`: the local agent interface, MCP over stdio.
-//!
-//! The helper opens the same SQLite database through the same
-//! `ApplicationService` the desktop app uses — no second write path, no direct
-//! SQL. It never creates a database: the app owns creation, so a missing or
-//! foreign file is refused with nothing written.
-//!
-//! Two modes, chosen at launch. Read-write (the default) lists every tool so an
-//! agent can build and manage jobs; every write is audited with actor `agent`,
-//! the helper's client name, and the caller's command ID. --read-only lists the
-//! read tools only, for a client that should look but not change anything.
-//! The structure mirrors `contractorbooks-mcp` so the suite's helpers behave alike.
-
 pub mod catalog;
 pub mod protocol;
 pub mod reads;
@@ -29,13 +16,9 @@ use crate::storage::LATEST_SCHEMA_VERSION;
 
 use catalog::Access;
 
-/// The bundle identifier the app stores its data under (tauri.conf.json).
 pub const APP_IDENTIFIER: &str = "com.contractorkeith.contractorproject";
-/// The database file name inside the app-data directory (lib.rs).
 pub const DATABASE_FILE_NAME: &str = "contractorproject.sqlite3";
-/// Client name recorded on audit rows when the launcher does not pick one.
 pub const DEFAULT_CLIENT_NAME: &str = "mcp";
-/// Said on stderr before any tool runs, and again in `initialize`.
 pub const DATA_NOTICE: &str = "This tool exposes job data: job and task names, schedules, \
                                progress, and baselines. Read-write mode can change jobs.";
 
@@ -83,15 +66,12 @@ pub const USAGE: &str = "contractorproject-mcp [--read-only] [--db <path>] [--cl
   --client-name <n>   the client name recorded on every audit row (default: mcp)
   --help              print this and exit";
 
-/// What the command line asked for.
 #[derive(Clone, Debug)]
 pub enum Launch {
     Serve(Box<Options>),
     Help,
 }
 
-/// Parse the command line. Unknown flags are refused, so a misspelled
-/// --read-only never silently starts a server in the wrong mode.
 pub fn parse_options<I: IntoIterator<Item = String>>(args: I) -> Result<Launch, String> {
     let mut options = Options::default();
     let mut args = args.into_iter();
@@ -116,8 +96,6 @@ pub fn parse_options<I: IntoIterator<Item = String>>(args: I) -> Result<Launch, 
     Ok(Launch::Serve(Box::new(options)))
 }
 
-/// Where the database lives: --db wins, then CONTRACTORPROJECT_APP_DATA_DIR,
-/// then the platform app-data directory Tauri gives the app.
 pub fn resolve_database_path(explicit: Option<PathBuf>) -> Result<PathBuf, String> {
     if let Some(path) = explicit {
         return Ok(path);
@@ -149,8 +127,6 @@ fn app_data_dir() -> Result<PathBuf, String> {
     Ok(base.join(APP_IDENTIFIER))
 }
 
-/// Read the schema version without writing. Refuses a missing file, a
-/// directory, and any SQLite file that is not a ContractorProject database.
 pub fn probe_schema_version(path: &Path) -> Result<i64, String> {
     if !path.exists() {
         return Err(format!(
@@ -172,7 +148,6 @@ pub fn probe_schema_version(path: &Path) -> Result<i64, String> {
     stored.ok_or_else(|| format!("{} is not a ContractorProject database", path.display()))
 }
 
-/// The open database, the mode, and the name this client audits under.
 pub struct Server {
     service: ApplicationService,
     mode: Mode,
@@ -180,9 +155,6 @@ pub struct Server {
 }
 
 impl Server {
-    /// Open an existing database. Read-only never migrates: a database behind
-    /// this build is refused rather than upgraded. Read-write may migrate (the
-    /// storage layer backs the file up first) and says so on `notices`.
     pub fn open(
         path: &Path,
         mode: Mode,
@@ -221,7 +193,6 @@ impl Server {
         })
     }
 
-    /// What stderr shows before any tool runs: mode, file, job counts. Never job names.
     pub fn context_preview(&self, path: &Path) -> String {
         let count = |status| {
             self.service
@@ -251,7 +222,6 @@ impl Server {
         )
     }
 
-    /// The tools this mode exposes. Write tools are not listed in read-only.
     pub fn tool_descriptors(&self) -> Vec<Value> {
         catalog::tools()
             .iter()
@@ -260,7 +230,6 @@ impl Server {
             .collect()
     }
 
-    /// Run one tool by name.
     pub fn call_tool(&mut self, name: &str, args: &Value) -> Result<Value, ApplicationError> {
         let tool = catalog::find(name).ok_or_else(|| ApplicationError::NotFound {
             resource: "tool",
@@ -281,7 +250,6 @@ impl Server {
         }
     }
 
-    /// One request in, at most one response out.
     pub fn handle(&mut self, line: &str) -> Option<Value> {
         let request: protocol::Request = match serde_json::from_str(line) {
             Ok(request) => request,
@@ -350,8 +318,6 @@ impl Server {
             None | Some(Value::Null) => json!({}),
             Some(arguments) => arguments.clone(),
         };
-        // A panic in a tool is a bug, not a reason to drop the session; SQLite
-        // rolls back an open transaction as it unwinds.
         let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             self.call_tool(&name, &arguments)
         }));
@@ -370,8 +336,6 @@ impl Server {
         }
     }
 
-    /// Read newline-delimited JSON-RPC from `input` and answer on `output`.
-    /// Oversized and non-UTF-8 messages are dropped without ending the session.
     pub fn serve(
         &mut self,
         mut input: impl BufRead,
@@ -412,10 +376,8 @@ impl Server {
     }
 }
 
-/// The agent API version reported at initialize (docs/LOCAL_API.md "Versioning").
 pub const API_VERSION: &str = "1.0";
 
-/// The most a single JSON-RPC message may weigh.
 pub const MAX_LINE_BYTES: usize = 1024 * 1024;
 
 enum Line {
@@ -424,8 +386,6 @@ enum Line {
     Eof,
 }
 
-/// Read one newline-terminated message, keeping at most MAX_LINE_BYTES. An
-/// oversized line is consumed to its end and discarded at the frame boundary.
 fn read_line_capped(input: &mut impl BufRead, buffer: &mut Vec<u8>) -> std::io::Result<Line> {
     let mut oversized = false;
     let mut saw_bytes = false;
@@ -471,7 +431,6 @@ struct Failure {
     data: Option<Value>,
 }
 
-/// Deserialize a tool's arguments; bad shapes are `invalid_input` on `arguments`.
 pub(crate) fn arguments<T: DeserializeOwned>(value: Value) -> Result<T, ApplicationError> {
     serde_json::from_value(value).map_err(|error| ApplicationError::InvalidInput {
         field: "arguments",
@@ -479,7 +438,6 @@ pub(crate) fn arguments<T: DeserializeOwned>(value: Value) -> Result<T, Applicat
     })
 }
 
-/// Serialize a service result for the wire.
 pub(crate) fn to_json<T: Serialize>(
     result: Result<T, ApplicationError>,
 ) -> Result<Value, ApplicationError> {
@@ -489,7 +447,6 @@ pub(crate) fn to_json<T: Serialize>(
     })
 }
 
-/// Cap anything that echoes caller input, so a huge argument cannot come back huge.
 pub(crate) fn bounded(message: &str) -> String {
     const MAX: usize = 200;
     match message.char_indices().nth(MAX) {
@@ -498,7 +455,6 @@ pub(crate) fn bounded(message: &str) -> String {
     }
 }
 
-/// The binary's whole body: parse, open, announce, serve.
 pub fn run() -> Result<(), String> {
     let options = match parse_options(std::env::args().skip(1))? {
         Launch::Help => {
@@ -561,8 +517,6 @@ mod tests {
         assert_eq!(String::from_utf8_lossy(&buffer), "{\"ok\":true}");
     }
 
-    /// Every catalog tool must have a dispatch arm, so a tool added to the
-    /// catalog without a handler fails here instead of in a client.
     #[test]
     fn every_catalog_tool_has_a_dispatch_arm() {
         const READ_NAMES: &[&str] = &[

@@ -36,9 +36,6 @@ impl ScheduleExportKind {
     }
 }
 
-/// Write a fully staged export at a new path, never replacing an existing file.
-/// The staging file is in the destination directory so hard-link publication is
-/// atomic and cannot expose a partial export.
 pub(crate) fn write_new_export(
     destination: &Path,
     active_database: &Path,

@@ -1,7 +1,3 @@
-//! Integration tests for the ContractorCRM hand-off envelope import: a valid
-//! envelope creates a job, a newer schemaVersion is refused, malformed JSON
-//! fails cleanly, and unknown fields are ignored (additive contract).
-
 use contractorproject_lib::application::{
     ApplicationService, CreateBackupRequest, VerifyRestoreRequest,
 };
@@ -205,16 +201,11 @@ fn a_missing_envelope_file_is_reported_by_path() {
     assert!(error.contains("envelope file not found"), "{error}");
 }
 
-/// Opening a database file migrates it, so pointing --database at somebody
-/// else's SQLite file would stamp a ContractorProject schema into it. An
-/// existing file has to already be ours; a path that does not exist yet is
-/// still created (the tool's documented behavior).
 #[test]
 fn a_foreign_database_is_refused_and_left_untouched() {
     let temp = tempfile::tempdir().expect("tempdir");
     let envelope = write_envelope(temp.path(), "handoff.json", VALID_ENVELOPE);
 
-    // Somebody else's SQLite file — real database, not our schema.
     let foreign = temp.path().join("someone-elses.sqlite3");
     {
         let connection = rusqlite::Connection::open(&foreign).expect("create foreign database");
@@ -233,7 +224,6 @@ fn a_foreign_database_is_refused_and_left_untouched() {
         "a refused import must leave the file byte-identical"
     );
 
-    // Not even a plain non-database file gets opened and migrated.
     let text_file = temp.path().join("notes.txt");
     std::fs::write(&text_file, b"just some text").expect("write text file");
     let error = import(&options(envelope.clone(), text_file.clone())).expect_err("text refused");
@@ -246,7 +236,6 @@ fn a_foreign_database_is_refused_and_left_untouched() {
         b"just some text"
     );
 
-    // A path that does not exist yet is still created fresh.
     let fresh = temp.path().join("new").join("contractorproject.sqlite3");
     let imported = import(&options(envelope, fresh.clone())).expect("fresh database is created");
     assert_eq!(imported.job_name, "Backyard privacy fence");
@@ -296,8 +285,6 @@ fn a_foreign_database_with_a_lookalike_migration_version_is_not_migrated() {
     assert_eq!(notes, 1);
 }
 
-/// A database written by a newer build is refused rather than migrated
-/// backwards or half-read.
 #[test]
 fn a_database_from_a_newer_build_is_refused() {
     let temp = tempfile::tempdir().expect("tempdir");
@@ -323,7 +310,6 @@ fn a_database_from_a_newer_build_is_refused() {
 #[test]
 fn unknown_fields_and_a_missing_kind_are_treated_per_the_contract() {
     let temp = tempfile::tempdir().expect("tempdir");
-    // Additive fields a future CRM might add — the import must ignore them.
     let additive = write_envelope(
         temp.path(),
         "additive.json",
@@ -339,7 +325,6 @@ fn unknown_fields_and_a_missing_kind_are_treated_per_the_contract() {
     let imported = import(&options(additive, database)).expect("additive envelope imports");
     assert_eq!(imported.job_name, "Side yard gate");
 
-    // A wrong or missing discriminator is not a hand-off envelope.
     let wrong_kind = write_envelope(
         temp.path(),
         "wrong.json",
@@ -349,7 +334,6 @@ fn unknown_fields_and_a_missing_kind_are_treated_per_the_contract() {
         .expect_err("wrong kind refused");
     assert!(error.contains("quote_export"), "{error}");
 
-    // A blank opportunity name has nothing to name the job after.
     let nameless = write_envelope(
         temp.path(),
         "nameless.json",

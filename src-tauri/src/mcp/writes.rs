@@ -1,9 +1,3 @@
-//! The write tools. Each deserializes into the same request type the Tauri
-//! command takes and calls the same `ApplicationService` method, under a
-//! `CommandContext` whose actor is `agent`, whose client name is the helper's
-//! --client-name, and whose command ID comes from the caller. There is no second
-//! write path: validation, versions, and the audit row are the app's.
-
 use serde_json::Value;
 
 use crate::application::{ApplicationService, CommandActor, CommandContext};
@@ -11,7 +5,6 @@ use crate::error::ApplicationError;
 
 use super::{arguments, to_json};
 
-/// Run a write tool, or return `None` when the name is not one.
 pub fn call(
     service: &ApplicationService,
     client_name: &str,
@@ -65,8 +58,6 @@ pub fn call(
     Some(answer)
 }
 
-/// Build the audit context. The caller supplies `commandId` so a retry of the
-/// same change is recognized as a duplicate instead of applied twice.
 fn command_context(client_name: &str, args: &Value) -> Result<CommandContext, ApplicationError> {
     let command_id =
         args.get("commandId")
@@ -82,7 +73,6 @@ fn command_context(client_name: &str, args: &Value) -> Result<CommandContext, Ap
     })
 }
 
-/// Mirrors the match arms above; a test keeps it in step with the catalog.
 pub const WRITE_NAMES: &[&str] = &[
     "create_job",
     "archive_job",

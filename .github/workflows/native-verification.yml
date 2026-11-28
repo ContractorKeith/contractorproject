@@ -1,9 +1,5 @@
 name: Native verification
 
-# On-demand mac/Windows quality run plus the macOS Gantt performance benchmark
-# (10x/2x billed minutes — trigger before a release or when batching platform
-# testing):
-#   gh workflow run native-verification.yml
 on:
   workflow_dispatch:
 

@@ -76,7 +76,6 @@ export function App({ client = tauriJobClient }: AppProps) {
   );
 
   useEffect(() => {
-    // Wait for React to re-enable the button before restoring native dialog focus.
     if (!backupPending && (backupResult || backupError)) backupButtonRef.current?.focus();
   }, [backupPending, backupResult, backupError]);
 
@@ -119,8 +118,6 @@ export function App({ client = tauriJobClient }: AppProps) {
       setJobs((current) => [job, ...current]);
       setName("");
       setSettingsOpen(false);
-      // The just-created record is authoritative even before the list query has
-      // observed it. Load its hierarchy directly so the first workspace opens.
       setOpenJobId(job.id);
       setTaskLoads((current) => ({ ...current, [job.id]: { status: "loading" } }));
       void client.listTasks(job.id)
@@ -529,8 +526,6 @@ function TaskPanel({
     if (state.status !== "loaded") return;
     if (!client.getSchedule) return;
     let active = true;
-    // Keep the current projection mounted while a hierarchy/version refresh asks
-    // Rust for the next one, so its active row and timeline position do not jump.
     setSchedule((current) => current.status === "loaded" ? current : { status: "loading" });
     client.getSchedule(job.id)
       .then((readModel) => active && setSchedule({ status: "loaded", readModel }))
@@ -641,8 +636,6 @@ function ScheduleProjection({ schedule, jobName, workdayDurationMinutes, jobVers
   return <LoadedSchedule readModel={schedule.readModel} jobName={jobName} workdayDurationMinutes={workdayDurationMinutes} current={schedule.readModel.jobVersion === jobVersion} initialActiveTaskId={initialActiveTaskId} onTaskSelection={onTaskSelection} />;
 }
 
-// Holds the focused-task state so the explanation panel follows the treegrid's
-// roving cell. React renders the Rust-provided explanation facts and derives none.
 function LoadedSchedule({ readModel, jobName, workdayDurationMinutes, current, initialActiveTaskId, onTaskSelection }: { readModel: GanttReadModel; jobName: string; workdayDurationMinutes: number; current: boolean; initialActiveTaskId: string | null; onTaskSelection: (taskId: string) => void }) {
   const [focusedTaskId, setFocusedTaskId] = useState<string | null>(null);
   const [todayDate] = useState(() => {
@@ -899,8 +892,6 @@ function TaskEditor({
 
   async function saveProgress(clear: boolean) {
     if (!task || !client.updateTaskProgress || pending) return;
-    // Reject non-integer percent client-side so a decimal never surfaces an
-    // opaque serialization error from the Rust command boundary.
     if (!clear && percentComplete !== "") {
       const parsed = Number(percentComplete);
       if (!Number.isInteger(parsed) || parsed < 0 || parsed > 100) {
@@ -1292,10 +1283,6 @@ function ScheduleSettings({
   const [dataDateBaseVersion, setDataDateBaseVersion] = useState<number | null>(
     null,
   );
-  // The persisted values a dirty draft was based on. When a sibling command (a
-  // baseline create/switch) bumps the job version without touching schedule
-  // inputs, we silently rebase the draft instead of raising a phantom conflict;
-  // a genuinely changed persisted input still raises it.
   const scheduleBaseRef = useRef<{ start: string; calendar: WorkingCalendar } | null>(null);
   const dataDateBaseRef = useRef<{ value: string } | null>(null);
   useEffect(() => {
@@ -1347,8 +1334,6 @@ function ScheduleSettings({
       onJobChange(snapshot.job);
       onHierarchyChange(snapshot.hierarchy);
       setDataDateBaseVersion(null);
-      // The save advanced the job version; re-baseline a dirty schedule draft so
-      // the effect does not re-raise the conflict banner on the fresh version.
       setBaseVersion((current) => (current === null ? null : snapshot.hierarchy.jobVersion));
       setConflict(false);
       setMessage("Data date saved.");
@@ -1378,14 +1363,10 @@ function ScheduleSettings({
       onJobChange(snapshot.job);
       onHierarchyChange(refreshedHierarchy);
       setBaseVersion(refreshedHierarchy.jobVersion);
-      // Re-baseline the persisted refs too, or the next sibling version bump
-      // rebases against stale values and re-raises a phantom conflict.
       scheduleBaseRef.current = {
         start: snapshot.job.scheduleStart ?? "",
         calendar: snapshot.job.calendar ?? DEFAULT_CALENDAR,
       };
-      // Re-baseline the data-date draft too, or a dirty field plus a job-version
-      // bump wedges the conflict banner until the component remounts.
       if (dataDateBaseVersion !== null) {
         setDataDateBaseVersion(refreshedHierarchy.jobVersion);
         dataDateBaseRef.current = { value: snapshot.job.dataDate ?? "" };
@@ -1407,9 +1388,6 @@ function ScheduleSettings({
         void client.updateSchedule!({
           jobId: job.id,
           scheduleStart: start || null,
-          // Send only the weekly-calendar fields. Dated exceptions are owned by
-          // the dedicated add/remove commands, so we omit them here rather than
-          // relying on the server to strip them from this payload.
           calendar: {
             workingWeekdays: [...calendar.workingWeekdays],
             workdayStartMinute: calendar.workdayStartMinute,
@@ -1520,13 +1498,6 @@ function ScheduleSettings({
   );
 }
 
-// Dated calendar-exception management: list the job's non-working closures, add
-// one, or remove one, using the audited #53 commands. Each add/remove is a real
-// schedule-input change, so a success reloads the job snapshot; the version bump
-// re-drives the Gantt getSchedule effect (reshading the timeline) and lets the
-// sibling ScheduleSettings drafts rebase, since the persisted schedule start,
-// weekly calendar, and data date are untouched. Typed rejections (out-of-range,
-// duplicate) surface like other validation errors; a version conflict refreshes.
 function CalendarExceptions({
   job,
   hierarchy,
@@ -1566,7 +1537,6 @@ function CalendarExceptions({
       setMessage(kind === "add" ? `Added closure ${value}.` : `Removed closure ${value}.`);
     } catch (reason: unknown) {
       if (isVersionConflict(reason)) {
-        // Recover the stale version so an immediate retry can succeed.
         try {
           const snapshot = await loadJobSnapshot(client, job.id);
           onJobChange(snapshot.job);
@@ -1633,10 +1603,6 @@ function CalendarExceptions({
   );
 }
 
-// Baseline management: list existing baselines, create a named baseline, and
-// switch the comparison default. Mirrors the data-date flow (typed rejections,
-// version-conflict recovery). A successful command reloads the job snapshot so
-// the version bump re-drives the Gantt getSchedule effect onto the new baseline.
 function BaselineSettings({
   job,
   hierarchy,
@@ -1680,8 +1646,6 @@ function BaselineSettings({
   )
     return null;
 
-  // A successful command advanced the job version: reload the canonical snapshot
-  // so the Gantt and the list rebase onto it, clearing any phantom conflict.
   const applied = async (status: string) => {
     const snapshot = await loadJobSnapshot(client, job.id);
     onJobChange(snapshot.job);
@@ -1728,8 +1692,6 @@ function BaselineSettings({
       setSaving(false);
       return;
     }
-    // The baseline is committed. A post-command reload failure must never report
-    // the create as failed; clear the name only once the reload succeeds.
     try {
       await applied(`Baseline “${trimmed}” created.`);
       setName("");
@@ -1758,8 +1720,6 @@ function BaselineSettings({
       setSaving(false);
       return;
     }
-    // The switch is committed. A post-command reload failure must never report
-    // the switch as failed.
     try {
       await applied("Comparison baseline updated.");
     } catch {
@@ -1878,9 +1838,6 @@ function DependencyControls({
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setMessage(null);
-    // Reject a non-integer lag client-side so a decimal — or a bare "-" that
-    // would coerce to NaN — never reaches the store. Lag is signed working
-    // minutes; the store bounds the magnitude.
     const lag = parseSignedWorkingDayLag(lagDays, workdayMinutes);
     if (lag === undefined) {
       setMessage("Enter a valid lag in working days within the supported range.");
@@ -2051,8 +2008,6 @@ async function loadJobSnapshot(
   );
 }
 
-// Content equality for working calendars (weekday set plus workday window),
-// used to tell an unchanged persisted schedule from a genuine external edit.
 function calendarsEqual(left: WorkingCalendar, right: WorkingCalendar): boolean {
   if (
     left.workdayStartMinute !== right.workdayStartMinute ||
@@ -2066,8 +2021,6 @@ function calendarsEqual(left: WorkingCalendar, right: WorkingCalendar): boolean 
   return leftDays.every((day, index) => day === rightDays[index]);
 }
 
-// Renders a stored UTC timestamp as a local ISO calendar date (YYYY-MM-DD),
-// matching every other date shown in the app.
 function formatLocalDate(value: string): string {
   const parsed = new Date(value);
   if (Number.isNaN(parsed.getTime())) return value;
@@ -2086,7 +2039,6 @@ function errorMessage(reason: unknown): string {
   return "Please try again.";
 }
 
-/** Keeps normal first-time schedule setup instructional, while real failures remain actionable. */
 function scheduleLoadState(reason: unknown): ScheduleLoadState {
   const code = scheduleValidationCode(reason);
   if (code === "schedule_start_required") {

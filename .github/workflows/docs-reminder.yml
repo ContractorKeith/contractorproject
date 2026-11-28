@@ -1,7 +1,3 @@
-# Fails the PR unless it carries a docs marker: a CHECKED 'docs-updated' or
-# 'docs-n/a' checkbox in the body (the PR template provides both, unchecked),
-# or a label with either name. Docs live in ContractorKeith/opencontractoros
-# under src/content/docs/project/.
 name: Docs reminder
 
 permissions:

@@ -25,12 +25,10 @@ const CSV_HEADERS = [
   "Baseline duration variance (working days)",
 ];
 
-/** Prefix text that a spreadsheet could otherwise interpret as a formula. */
 export function formulaSafeText(value: string): string {
   return /^[\u0000-\u001f\u007f\s]*[=+\-@]/.test(value) ? `'${value}` : value;
 }
 
-/** CSV quoting for textual cells. Numeric schedule facts intentionally bypass this. */
 export function csvText(value: string): string {
   const safe = formulaSafeText(value);
   return /[",\r\n]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
@@ -97,8 +95,6 @@ export function downloadSchedule(content: string, filename: string, mimeType: st
     document.body.append(link);
     link.click();
     clicked = true;
-    // WebKit can consume an object URL after click returns. Defer its release one
-    // turn while still guaranteeing cleanup after a successful download.
     window.setTimeout(() => URL.revokeObjectURL(url), 1_000);
   } finally {
     link.remove();
@@ -106,7 +102,6 @@ export function downloadSchedule(content: string, filename: string, mimeType: st
   }
 }
 
-/** Use Tauri's native save dialog on desktop; keep browser downloads for web/dev. */
 export async function saveSchedule(
   content: string,
   filename: string,

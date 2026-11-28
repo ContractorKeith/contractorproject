@@ -9,6 +9,7 @@
     "build:verification": "tsc -b && vite build --mode verification",
     "preview": "vite preview",
     "typecheck": "tsc -b --pretty false",
+    "lint:comments": "node scripts/lint-comments.mjs",
     "test": "vitest run",
     "test:browser": "playwright test",
     "test:performance": "vite build --config vite.performance.config.ts && playwright test --config playwright.performance.config.ts",

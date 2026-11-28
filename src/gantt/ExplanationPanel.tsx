@@ -9,20 +9,11 @@ import { formatInstant, formatSignedDays } from "./format";
 import "./explanationPanel.css";
 
 export interface ExplanationPanelProps {
-  /** The focused schedule row, or null when nothing is focused. */
   row: GanttRow | null;
-  /** Resolve relationship identities to names in the contractor workspace. */
   taskNames?: ReadonlyMap<string, string>;
-  /** Job calendar workday length in minutes. Defaults for older fixtures. */
   workdayDurationMinutes?: number;
 }
 
-/**
- * Non-modal, hairline-framed region that surfaces the focused task's Rust-derived
- * schedule explanation as deterministic FACT rows (DESIGN.md §6). It renders the
- * scheduler's typed facts verbatim and never does schedule math. The model-prose
- * treatment stays reserved for the future AI assistant layer.
- */
 export function ExplanationPanel({ row, taskNames, workdayDurationMinutes = 480 }: ExplanationPanelProps) {
   const label = row ? `Schedule explanation for ${row.name}` : "Schedule explanation";
   return (
@@ -52,7 +43,6 @@ export function ExplanationPanel({ row, taskNames, workdayDurationMinutes = 480 
   );
 }
 
-/** The ordered deterministic fact lines for one explanation. */
 function explanationFactLines(explanation: GanttTaskExplanation, names: ReadonlyMap<string, string> | undefined, workdayDurationMinutes: number): string[] {
   switch (explanation.kind) {
     case "summary":
@@ -83,7 +73,6 @@ function explanationFactLines(explanation: GanttTaskExplanation, names: Readonly
   }
 }
 
-/** Driver rendering for a `Driver`/`Also` fact line. */
 function driverText(driver: GanttScheduleDriver, names: ReadonlyMap<string, string> | undefined, workdayDurationMinutes: number): string {
   switch (driver.kind) {
     case "scheduleStart":
@@ -96,7 +85,6 @@ function driverText(driver: GanttScheduleDriver, names: ReadonlyMap<string, stri
     case "dataDate":
       return `Pushed to data date ${formatInstant(driver.date)}`;
     case "predecessor":
-      // FS/SS bind the successor start; FF/SF bind its remaining-work finish.
       return `${finishAnchored(driver.dependencyType) ? "Finish after" : "After"} ${linkText(
         names?.get(driver.taskId) ?? driver.taskId,
         driver.dependencyType,
@@ -106,13 +94,11 @@ function driverText(driver: GanttScheduleDriver, names: ReadonlyMap<string, stri
   }
 }
 
-/** Float rationale line, e.g. `Float +1 day` or `Float -1 day · critical`. */
 function floatText(totalFloatMinutes: number, critical: boolean, workdayDurationMinutes: number): string {
   const base = `Float ${formatSignedDays(totalFloatMinutes, workdayDurationMinutes)}`;
   return critical ? `${base} · critical` : base;
 }
 
-/** Late-finish limit fact line. */
 function limitText(limit: GanttLateFinishLimit, names: ReadonlyMap<string, string> | undefined, workdayDurationMinutes: number): string {
   switch (limit.kind) {
     case "deadline":
@@ -132,18 +118,14 @@ function limitText(limit: GanttLateFinishLimit, names: ReadonlyMap<string, strin
   }
 }
 
-// The ` · applied <date>` fragment, shown only when normalization moved the date.
 function appliedFragment(date: string, normalizedDate: string): string {
   return normalizedDate !== date ? ` · applied ${normalizedDate}` : "";
 }
 
-// FF/SF links anchor on a finish; FS/SS anchor on a start.
 function finishAnchored(type: GanttDependencyType): boolean {
   return type === "FF" || type === "SF";
 }
 
-// Typed-link fragment mirroring the Predecessors-cell format, e.g. `B FS +1 day`.
-// The lag fragment is dropped at zero (`B FS`).
 function linkText(taskId: string, type: GanttDependencyType, lagMinutes: number, workdayDurationMinutes: number): string {
   if (lagMinutes === 0) return `${taskId} ${type}`;
   return `${taskId} ${type} ${formatSignedDays(lagMinutes, workdayDurationMinutes)}`;

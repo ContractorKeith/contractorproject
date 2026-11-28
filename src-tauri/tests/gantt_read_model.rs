@@ -1,5 +1,3 @@
-// The exact-contract fixtures build deeply nested `json!` trees; the explanation
-// facts push them past the default macro recursion budget.
 #![recursion_limit = "256"]
 
 use chrono::{NaiveDate, NaiveDateTime};
@@ -298,7 +296,6 @@ fn statused_schedule_projects_the_v4_progress_facts_and_data_date() {
 
     let summary = &read_model.rows[0];
     assert_eq!(summary.task_id, "phase");
-    // Duration-weighted rollup over 480@100, 960@50, 480@0 minutes.
     assert_eq!(summary.percent_complete, 50);
     assert_eq!(summary.progress_status, GanttProgressStatus::InProgress);
     assert!(summary.actual_start.is_none());
@@ -322,7 +319,6 @@ fn statused_schedule_projects_the_v4_progress_facts_and_data_date() {
     assert!(waiting.actual_start.is_none());
     assert!(waiting.actual_finish.is_none());
 
-    // The completed leaf serializes the exact camel-case v4 progress facts.
     let value = serde_json::to_value(&read_model).expect("serialize statused projection");
     assert_eq!(value["dataDate"], json!("2026-01-07T08:00:00"));
     assert_eq!(value["rows"][1]["percentComplete"], json!(100));
@@ -343,9 +339,6 @@ fn statused_schedule_projects_the_v4_progress_facts_and_data_date() {
 #[test]
 fn summary_status_reflects_started_descendants_when_percent_floors_to_zero() {
     let date = |year, month, day| NaiveDate::from_ymd_opt(year, month, day).expect("valid date");
-    // A summary over two milestones: one complete, one not started. The
-    // all-zero-duration rollup floors the summary percent to 0, but a descendant
-    // has started, so the derived status must be in progress, not not started.
     let schedule = calculate_schedule_with_progress(
         &ScheduleInput {
             schedule_start: date(2026, 1, 5),
@@ -539,7 +532,6 @@ fn nested_schedule_exposes_stable_hierarchy_schedule_baseline_and_predecessors()
         DependencyType::FinishStart
     );
     assert_eq!(excavate.predecessors[0].lag_minutes, 0);
-    // The predecessor link serializes as a typed camel-case object in v5.
     let excavate_value = serde_json::to_value(read_model.rows[2].predecessors.clone())
         .expect("serialize predecessor links");
     assert_eq!(
@@ -549,10 +541,8 @@ fn nested_schedule_exposes_stable_hierarchy_schedule_baseline_and_predecessors()
     let baseline = excavate.baseline.as_ref().expect("baseline comparison");
     assert_eq!(baseline.start_variance_minutes, 1_440);
     assert_eq!(baseline.finish_variance_minutes, 1_440);
-    // Current duration (480) minus baseline duration (300) = +180.
     assert_eq!(baseline.duration_variance_minutes, 180);
 
-    // The baseline comparison serializes the exact camel-case v4 facts.
     let value = serde_json::to_value(&read_model).expect("serialize baseline projection");
     assert_eq!(
         value["rows"][2]["baseline"],
@@ -569,9 +559,6 @@ fn nested_schedule_exposes_stable_hierarchy_schedule_baseline_and_predecessors()
 
 #[test]
 fn baseline_omitting_a_later_added_task_reports_a_null_comparison() {
-    // A baseline captured before "excavate" existed omits that row. The task
-    // still schedules and projects, but its baseline comparison stays null while
-    // the covered "layout" row carries its comparison.
     let schedule = calculate_schedule(&ScheduleInput {
         schedule_start: NaiveDate::from_ymd_opt(2026, 1, 5).expect("valid date"),
         calendar: standard_calendar(),
@@ -910,8 +897,6 @@ fn one_thousand_rows_keep_stable_logical_and_sibling_metadata() {
 
 #[test]
 fn typed_predecessor_links_serialize_sorted_by_id_then_type() {
-    // Four independent leaves so mixed link types and negative lag do not perturb
-    // the schedule; the read model only carries the links through, sorted.
     let schedule = calculate_schedule(&ScheduleInput {
         schedule_start: NaiveDate::from_ymd_opt(2026, 1, 5).expect("valid date"),
         calendar: standard_calendar(),
@@ -967,7 +952,6 @@ fn typed_predecessor_links_serialize_sorted_by_id_then_type() {
         schedule,
         calendar: standard_calendar(),
         baseline: None,
-        // Supplied out of order and with a duplicate pair carrying two types.
         predecessors: vec![GanttPredecessorSource {
             task_id: "target".into(),
             predecessors: vec![
@@ -996,7 +980,6 @@ fn typed_predecessor_links_serialize_sorted_by_id_then_type() {
         .iter()
         .find(|row| row.task_id == "target")
         .expect("target row");
-    // Sorted by predecessor id, then dependency type declaration order (FS,SS,FF,SF).
     let value = serde_json::to_value(target.predecessors.clone()).expect("serialize links");
     assert_eq!(
         value,
@@ -1063,7 +1046,6 @@ fn duplicate_typed_predecessor_link_is_rejected() {
     })
     .expect_err("duplicate typed link rejected");
     assert_eq!(error.code(), "gantt_predecessor_duplicate");
-    // A different type on the same pair remains legal.
     matches!(error, GanttReadModelError::DuplicatePredecessor { .. });
 }
 
@@ -1077,10 +1059,6 @@ fn calendar_facts_serialize_sorted_and_deduplicated() {
     })
     .expect("calculate empty schedule");
 
-    // Working weekdays supplied out of canonical order and with a duplicate; the
-    // read model canonicalizes them Monday-to-Sunday. Exceptions span a
-    // Thursday-Friday-Monday closure around the intervening weekend and arrive
-    // unsorted with a duplicate to prove the facts sort and de-duplicate.
     let calendar = WorkingCalendar {
         working_weekdays: vec![
             CalendarWeekday::Friday,
@@ -1156,7 +1134,6 @@ fn single_leaf_source() -> GanttReadModelSource {
 fn row_explanation_serializes_the_exact_camel_case_kind_tags() {
     let read_model = build_gantt_read_model(single_leaf_source()).expect("build read model");
     let value = serde_json::to_value(&read_model).expect("serialize read model");
-    // `A(480)` alone: primary scheduleStart, no gap, float 0, projectFinish, critical.
     assert_eq!(
         value["rows"][0]["explanation"],
         json!({
@@ -1176,7 +1153,6 @@ fn row_explanation_serializes_the_exact_camel_case_kind_tags() {
 #[test]
 fn rejects_a_task_with_no_schedule_explanation() {
     let mut source = single_leaf_source();
-    // Drop the only explanation so the leaf row cannot join one.
     source.schedule.explanations.clear();
     let error = build_gantt_read_model(source).expect_err("reject missing explanation");
     assert_eq!(error.code(), "gantt_explanation_missing");
@@ -1191,7 +1167,6 @@ fn rejects_a_task_with_no_schedule_explanation() {
 #[test]
 fn rejects_a_task_with_a_duplicate_schedule_explanation() {
     let mut source = single_leaf_source();
-    // Repeat the leaf's explanation so the join sees the id twice.
     let duplicate = source.schedule.explanations[0].clone();
     source.schedule.explanations.push(duplicate);
     let error = build_gantt_read_model(source).expect_err("reject duplicate explanation");
@@ -1218,8 +1193,6 @@ fn explanation_source(id: &str, sort_key: i64) -> GanttTaskSource {
 #[test]
 fn data_date_driver_and_successor_limit_serialize_the_exact_wire_shape() {
     let date = |year, month, day| NaiveDate::from_ymd_opt(year, month, day).expect("valid date");
-    // Data date Wednesday on `A(480) -> B(480)`: A's remaining work is pushed to
-    // the data date and its late finish is bounded by successor B (FS+0).
     let schedule = calculate_schedule_with_progress(
         &ScheduleInput {
             schedule_start: date(2026, 1, 5),
@@ -1294,8 +1267,6 @@ fn data_date_driver_and_successor_limit_serialize_the_exact_wire_shape() {
 #[test]
 fn calendar_gap_serializes_its_ascending_endpoints_and_count() {
     let date = |year, month, day| NaiveDate::from_ymd_opt(year, month, day).expect("valid date");
-    // A pinned to Friday via SNET drives B across the weekend: B's explanation
-    // carries a non-null calendar gap counting the two weekend days.
     let schedule = calculate_schedule_with_constraints(
         &ScheduleInput {
             schedule_start: date(2026, 1, 5),
@@ -1367,8 +1338,6 @@ fn calendar_gap_serializes_its_ascending_endpoints_and_count() {
 #[test]
 fn deadline_limit_serializes_entered_and_normalized_dates_when_they_differ() {
     let date = |year, month, day| NaiveDate::from_ymd_opt(year, month, day).expect("valid date");
-    // `A(1440)` with a Wednesday FNLT and Wednesday closed: the deadline normalizes
-    // back to Tuesday, so the entered and applied dates differ on the wire.
     let calendar = WorkingCalendar {
         exceptions: vec![date(2026, 1, 7)],
         ..standard_calendar()

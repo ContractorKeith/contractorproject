@@ -8,8 +8,6 @@ import { createGanttVerificationReadModel } from "../../src/gantt/verificationFi
 import type { Job, Task, TaskHierarchy } from "../../src/types/jobs";
 import "../../src/styles.css";
 
-// In-memory application-seam fixture. Dates are canned Rust read-model facts:
-// this harness verifies UI interaction, not scheduling or SQLite persistence.
 const fixture = createGanttVerificationReadModel();
 fixture.rows = fixture.rows.slice(0, 26).map((row, index) => ({
   ...row,

@@ -26,13 +26,8 @@ use crate::scheduling::{
 };
 use crate::work_breakdown::{plan_reorder, validate_parent_chain, validate_parent_job};
 
-/// Highest migration this build applies. Tools that open a database file they
-/// did not create compare against it before writing anything.
 pub(crate) const LATEST_SCHEMA_VERSION: i64 = 10;
 
-/// Per-job cap on dated calendar exceptions, mirroring the scheduler's
-/// `MAX_CALENDAR_EXCEPTIONS`. Enforced at the command boundary so it holds even
-/// when the schedule cannot compute.
 const MAX_CALENDAR_EXCEPTIONS_PER_JOB: i64 = 4000;
 
 pub(crate) struct SqliteStore {
@@ -115,10 +110,6 @@ impl SqliteStore {
         Ok(())
     }
 
-    /// Atomically creates a CRM-originated job and its retry identity mapping.
-    /// The fingerprint is the normalized content Project currently imports
-    /// (the opportunity name); envelope timestamps and ignored fields do not
-    /// affect retry matching.
     pub(crate) fn insert_handoff_job(
         &self,
         job: &Job,
@@ -461,9 +452,6 @@ impl SqliteStore {
         let backup_path = PathBuf::from(backup_path);
         let target_app_data_dir = PathBuf::from(target_app_data_dir);
 
-        // This preflight uses a read-only connection and happens before any
-        // target or staging directory exists, so untrusted input is never
-        // migrated or activated.
         verify_backup(&backup_path).map_err(|_| ApplicationError::RestoreVerificationFailed)?;
         reserve_fresh_restore_target(&target_app_data_dir)?;
         let staging = match create_restore_staging_directory(&target_app_data_dir) {
@@ -551,9 +539,6 @@ impl SqliteStore {
             let source = self.connection()?;
             let mut target = Connection::open(&incomplete_destination)
                 .map_err(|_| ApplicationError::BackupFailed)?;
-            // This file is private, unverified, and never published in place.
-            // Avoid a rollback-journal sync in File Provider-managed folders;
-            // durability is established by sync_all after the backup completes.
             target
                 .execute_batch("PRAGMA journal_mode = OFF; PRAGMA synchronous = OFF;")
                 .map_err(|_| ApplicationError::BackupFailed)?;
@@ -807,9 +792,6 @@ impl SqliteStore {
             &request.job_id,
             Some(request.expected_job_version),
         )?;
-        // The v9 table is the single source of truth for exceptions; strip any the
-        // client attached so calendar_json never becomes a second, unvalidated
-        // source. validate_proposed_schedule re-merges the persisted exceptions.
         let mut calendar_input = request.calendar.clone();
         calendar_input.exceptions.clear();
         validate_proposed_schedule(
@@ -902,9 +884,6 @@ impl SqliteStore {
                 message: "clear task progress before clearing a leaf duration".into(),
             });
         }
-        // Converting to a milestone (zero duration) must not strand persisted
-        // progress the scheduler would reject: a milestone accepts only 0 or 100
-        // percent, and a complete milestone requires equal actual dates.
         if request.duration_minutes == Some(0) {
             let partial =
                 matches!(task.percent_complete, Some(percent) if (1..=99).contains(&percent));
@@ -1004,9 +983,6 @@ impl SqliteStore {
         Ok((task, job_version + 1))
     }
 
-    /// Sets or clears the job data date. The whole proposed schedule (including
-    /// persisted progress) is validated before commit, so clearing a data date
-    /// while any task still carries progress is rejected by the scheduler.
     pub(crate) fn update_job_data_date(
         &self,
         request: &UpdateJobDataDateRequest,
@@ -1041,9 +1017,6 @@ impl SqliteStore {
         Ok(job)
     }
 
-    /// Adds a dated non-working calendar exception. Validated as a schedule-class
-    /// edit through the proposed-schedule validator so an exception that inverts
-    /// persisted actuals rejects atomically. A date already present is rejected.
     pub(crate) fn add_calendar_exception(
         &self,
         request: &CalendarExceptionRequest,
@@ -1070,9 +1043,6 @@ impl SqliteStore {
                 message: "this date is already a calendar exception".into(),
             });
         }
-        // Enforce the per-job cap here, inside the transaction, so it holds even
-        // when the schedule cannot compute (e.g. a start-less job) and the
-        // CalendarMath cap is never reached.
         let stored_count: i64 = transaction.query_row(
             "SELECT COUNT(*) FROM calendar_exceptions WHERE job_id = ?1",
             [&request.job_id],
@@ -1112,10 +1082,6 @@ impl SqliteStore {
         Ok(job)
     }
 
-    /// Removes a dated calendar exception. Removing a non-working day can only add
-    /// working time, but the edit is still validated for symmetry so any resulting
-    /// schedule the scheduler would reject cannot be committed. A missing date is
-    /// a NotFound.
     pub(crate) fn remove_calendar_exception(
         &self,
         request: &CalendarExceptionRequest,
@@ -1168,9 +1134,6 @@ impl SqliteStore {
         Ok(job)
     }
 
-    /// Sets or clears leaf task progress. Summary tasks are rejected and the
-    /// complete proposed schedule is validated before commit; a clear nulls all
-    /// three progress columns back to unstatused.
     pub(crate) fn update_task_progress(
         &self,
         request: &UpdateTaskProgressRequest,
@@ -1211,9 +1174,6 @@ impl SqliteStore {
                 message: "progress applies only to leaf tasks".into(),
             });
         }
-        // A duration-less leaf cannot be scheduled, so report a clear input error
-        // rather than surfacing the scheduler's summary rejection. A clear stays
-        // valid because it removes progress from such a task.
         if !request.clear && task.duration_minutes.is_none() {
             return Err(ApplicationError::ValidationFailed {
                 code: "duration_required",
@@ -1221,8 +1181,6 @@ impl SqliteStore {
                 message: "set a duration before reporting progress".into(),
             });
         }
-        // A clear nulls every progress column; otherwise the request values are
-        // proposed as-is and validated as a whole schedule before commit.
         let values = (!request.clear).then(|| ProposedProgress {
             percent_complete: request.percent_complete,
             actual_start: request.actual_start.clone(),
@@ -1395,10 +1353,6 @@ impl SqliteStore {
         Ok((current + 1, tasks, dependencies))
     }
 
-    /// Snapshots the current calculated leaf schedule into a new immutable
-    /// baseline. Blank names are rejected upstream; duplicate names, an
-    /// uncalculable schedule, a version conflict, or a duplicate command all
-    /// leave the job, its baselines, and the audit log unchanged.
     pub(crate) fn create_baseline(
         &self,
         job_id: &str,
@@ -1423,11 +1377,7 @@ impl SqliteStore {
                 message: "a baseline with this name already exists for the job".into(),
             });
         }
-        // The schedule must calculate through the same projection get_schedule
-        // uses; a failure rejects creation atomically.
         let schedule = compute_current_schedule(&transaction, job_id)?;
-        // Auto-default when the job has no current comparison default, so a
-        // hand-edited default-less state self-repairs on the next create.
         let has_default: bool = transaction.query_row(
             "SELECT EXISTS(SELECT 1 FROM baselines WHERE job_id = ?1 AND is_comparison_default = 1)",
             [job_id],
@@ -1440,8 +1390,6 @@ impl SqliteStore {
              VALUES (?1, ?2, ?3, ?4, ?5)",
             params![baseline_id, job_id, name, now, is_comparison_default as i64],
         )?;
-        // Snapshot every leaf row's calculated instants and duration. Milestones
-        // are leaves with early_start == early_finish.
         for task in schedule.tasks.iter().filter(|task| !task.summary) {
             transaction.execute(
                 "INSERT INTO baseline_tasks (baseline_id, task_id, start, finish, duration_minutes)
@@ -1471,9 +1419,6 @@ impl SqliteStore {
         Ok(baseline)
     }
 
-    /// Marks one baseline as the job's comparison default, clearing any other in
-    /// the same transaction. Snapshots are never mutated. Setting the already
-    /// default baseline is a legal audited no-op-shaped command.
     pub(crate) fn set_baseline_comparison_default(
         &self,
         job_id: &str,
@@ -1497,7 +1442,6 @@ impl SqliteStore {
                 id: baseline_id.into(),
             });
         }
-        // Clear the others first so the single-default index never sees two set.
         transaction.execute(
             "UPDATE baselines SET is_comparison_default = 0 WHERE job_id = ?1 AND id <> ?2",
             params![job_id, baseline_id],
@@ -1533,10 +1477,6 @@ impl SqliteStore {
         Ok(baselines)
     }
 
-    /// Loads the job's comparison-default baseline leaf snapshot for the Gantt
-    /// read model. Returns None when the job has no default baseline. Stored
-    /// instant text is round-trip validated against the canonical serialized
-    /// format; corrupt text surfaces as InvalidStoredData.
     pub(crate) fn load_comparison_baseline(
         &self,
         job_id: &str,
@@ -1737,8 +1677,6 @@ impl SqliteStore {
             }
             let transaction =
                 connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            // Nullable data-date/progress columns. NULL percent means unstatused (0
-            // with no actuals); canonical YYYY-MM-DD text is validated on write.
             transaction.execute_batch(
                 "ALTER TABLE jobs ADD COLUMN data_date TEXT;
                  ALTER TABLE tasks ADD COLUMN percent_complete INTEGER;
@@ -1755,9 +1693,6 @@ impl SqliteStore {
             }
             let transaction =
                 connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            // Immutable named baselines. baseline_tasks holds a leaf snapshot of
-            // calculated start/finish instants and duration; one default per job
-            // is enforced by the partial unique index.
             transaction.execute_batch(
                 "CREATE TABLE baselines (
                     id TEXT PRIMARY KEY,
@@ -1791,9 +1726,6 @@ impl SqliteStore {
             }
             let transaction =
                 connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            // Rebuild task_dependencies to add the typed relationship column, drop
-            // the non-negative-lag CHECK (signed lag is now legal), and widen the
-            // primary key to include the type. Existing rows migrate as FS.
             transaction.execute_batch(
                 "CREATE TABLE task_dependencies_v8 (
                     job_id TEXT NOT NULL,
@@ -1826,9 +1758,6 @@ impl SqliteStore {
             }
             let transaction =
                 connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            // Dated non-working calendar exceptions. One row per (job, civil date);
-            // merged into the job's WorkingCalendar by every loader. Kept out of
-            // calendar_json so old rows stay valid under serde default.
             transaction.execute_batch(
                 "CREATE TABLE calendar_exceptions (
                     job_id TEXT NOT NULL,
@@ -1886,9 +1815,6 @@ impl SqliteStore {
     }
 }
 
-// Indices 0..5 are required at every supported version; indices 5..7 (the
-// baseline tables) exist only from v7 onward; index 7 (calendar_exceptions)
-// only from v9 onward.
 const REQUIRED_BACKUP_TABLES: [&str; 9] = [
     "schema_migrations",
     "jobs",
@@ -2313,8 +2239,6 @@ const DEPENDENCY_COLUMNS: [ColumnSpec; 4] = [
         primary_key_position: 0,
     },
 ];
-// v8 adds the typed relationship column and widens the primary key to include
-// it; lag is no longer part of a non-negative CHECK.
 const DEPENDENCY_V8_COLUMNS: [ColumnSpec; 5] = [
     ColumnSpec {
         name: "job_id",
@@ -2373,9 +2297,6 @@ fn create_incomplete_backup_path(destination: &Path) -> Result<PathBuf, Applicat
     Err(ApplicationError::BackupFailed)
 }
 
-/// Publishes only after validation. A same-directory hard link is an atomic
-/// no-clobber create, so an independently created destination is never
-/// overwritten or removed by this operation.
 fn publish_incomplete_backup(
     incomplete: &Path,
     destination: &Path,
@@ -2437,9 +2358,6 @@ fn create_restore_staging_directory(target: &Path) -> Result<PathBuf, Applicatio
     Err(ApplicationError::RestoreFailed)
 }
 
-/// Atomically claims a fresh target directory. `symlink_metadata` deliberately
-/// treats a dangling symlink as an existing entry, and `create_dir` closes the
-/// check/create race without replacing a contender's directory.
 fn reserve_fresh_restore_target(target: &Path) -> Result<(), ApplicationError> {
     match std::fs::symlink_metadata(target) {
         Ok(_) => return Err(ApplicationError::RestoreTargetExists),
@@ -2463,8 +2381,6 @@ fn cleanup_owned_restore_staging(staging: &Path) -> Result<(), ApplicationError>
     }
 }
 
-/// Removes a target reservation only while it is empty. Before publication the
-/// operation has no ownership of canonical database names inside that directory.
 fn cleanup_empty_restore_reservation(target: &Path) -> Result<(), ApplicationError> {
     let metadata =
         std::fs::symlink_metadata(target).map_err(|_| ApplicationError::RestoreFailed)?;
@@ -2505,8 +2421,6 @@ fn same_regular_file(staged: &Path, target: &Path) -> bool {
     same_file::is_same_file(staged, target).unwrap_or(false)
 }
 
-/// Hard-linking is atomic and no-clobber: an unexpected file inside the
-/// reserved target makes the restore fail rather than replacing it.
 fn publish_restored_database(staged: &Path, target: &Path) -> Result<(), ApplicationError> {
     publish_restored_database_with_sync(staged, target, |path| {
         OpenOptions::new()
@@ -2525,8 +2439,6 @@ fn publish_restored_database_with_sync(
     sync_target(target).map_err(|_| ApplicationError::RestoreFailed)
 }
 
-/// Copies an already-verified, static snapshot through SQLite's online backup
-/// API rather than treating the database file as an application-level blob.
 fn copy_verified_snapshot(source_path: &Path, destination: &Path) -> Result<(), ApplicationError> {
     let source = Connection::open_with_flags(source_path, OpenFlags::SQLITE_OPEN_READ_ONLY)
         .map_err(|_| ApplicationError::RestoreFailed)?;
@@ -2557,8 +2469,6 @@ struct VerifiedSnapshot {
     command_log_count: i64,
 }
 
-/// Opens the completed snapshot read-only. It never runs the application's
-/// migration path, so verification cannot change a user-selected backup.
 fn verify_backup(destination: &Path) -> Result<VerifiedSnapshot, ApplicationError> {
     let connection = Connection::open_with_flags(destination, OpenFlags::SQLITE_OPEN_READ_ONLY)
         .map_err(|_| ApplicationError::BackupVerificationFailed)?;
@@ -2597,8 +2507,6 @@ fn verify_backup(destination: &Path) -> Result<VerifiedSnapshot, ApplicationErro
     if !matches!(schema_version, 4..=10) {
         return Err(ApplicationError::BackupVerificationFailed);
     }
-    // The base tables are required at every version; the baseline tables are
-    // required only from v7 so exact v4-v6 snapshots still verify unchanged.
     let base_table_count: i64 = connection
         .query_row(
             "SELECT COUNT(*) FROM sqlite_master
@@ -2674,8 +2582,6 @@ fn verify_backup(destination: &Path) -> Result<VerifiedSnapshot, ApplicationErro
         verify_v10_external_job_source_domain(&connection)?;
     }
 
-    // These bounded counts prove the core domain tables are readable without
-    // exposing any customer or job content in the result or error surface.
     let job_count = bounded_table_count(&connection, "jobs")?;
     let task_count = bounded_table_count(&connection, "tasks")?;
     let dependency_count = bounded_table_count(&connection, "task_dependencies")?;
@@ -2688,8 +2594,6 @@ fn verify_backup(destination: &Path) -> Result<VerifiedSnapshot, ApplicationErro
     })
 }
 
-/// Read-only validation for operator tools that must reject foreign databases
-/// before calling `ApplicationService::open`, whose normal path may migrate.
 pub(crate) fn verify_existing_project_database(path: &Path) -> Result<(), ApplicationError> {
     verify_backup(path).map(|_| ())
 }
@@ -2990,9 +2894,6 @@ fn verify_supported_schema(
     Ok(())
 }
 
-/// Read-only v9 preflight for dated calendar exceptions. Proves every stored
-/// date is canonical YYYY-MM-DD text within years 2000-2100 and that no row
-/// orphans its job before an untrusted snapshot is copied into an owned target.
 fn verify_v9_calendar_exception_domain(connection: &Connection) -> Result<(), ApplicationError> {
     let has_orphan: bool = connection
         .query_row(
@@ -3062,9 +2963,6 @@ fn verify_v10_external_job_source_domain(connection: &Connection) -> Result<(), 
     Ok(())
 }
 
-/// Backup preflight is deliberately read-only. For v5, schema shape alone is
-/// insufficient: constraints are canonical inputs and must be parseable leaf
-/// values before an untrusted snapshot can be copied into an owned target.
 fn verify_v5_constraint_domain(connection: &Connection) -> Result<(), ApplicationError> {
     let mut statement = connection
         .prepare(
@@ -3102,10 +3000,6 @@ fn verify_v5_constraint_domain(connection: &Connection) -> Result<(), Applicatio
     Ok(())
 }
 
-/// Read-only v6 preflight for the data-date/progress columns. It checks that a
-/// statused row is a leaf with a duration, its percent (when present) is in
-/// `[0, 100]`, and every stored date parses canonically. Deeper cross-field
-/// scheduler semantics stay owned by the pure scheduler.
 fn verify_v6_progress_domain(connection: &Connection) -> Result<(), ApplicationError> {
     let data_date: Option<String> = connection
         .query_row(
@@ -3161,9 +3055,6 @@ fn verify_v6_progress_domain(connection: &Connection) -> Result<(), ApplicationE
     Ok(())
 }
 
-/// Read-only v7 preflight for the baseline snapshot tables. It checks that every
-/// snapshot row references an existing baseline, stored instants parse, durations
-/// are non-negative, and no job carries more than one comparison default.
 fn verify_v7_baseline_domain(connection: &Connection) -> Result<(), ApplicationError> {
     let has_orphan_task: bool = connection
         .query_row(
@@ -3209,9 +3100,6 @@ fn verify_v7_baseline_domain(connection: &Connection) -> Result<(), ApplicationE
         if duration < 0 {
             return Err(ApplicationError::BackupVerificationFailed);
         }
-        // Round-trip the instant so non-canonical text (e.g. "2026-8-1T5:00:00")
-        // is rejected; #44 joins these strings against serialized instants. Shares
-        // the same canonical parser get_schedule uses to load the snapshot.
         for value in [start, finish] {
             if canonical_instant(&value).is_none() {
                 return Err(ApplicationError::BackupVerificationFailed);
@@ -3221,9 +3109,6 @@ fn verify_v7_baseline_domain(connection: &Connection) -> Result<(), ApplicationE
     Ok(())
 }
 
-/// Read-only v8 preflight for the typed dependency table. The CHECK constraint
-/// is verified structurally elsewhere; this proves every stored type code is one
-/// of the four legal strings before an untrusted snapshot is copied.
 fn verify_v8_dependency_domain(connection: &Connection) -> Result<(), ApplicationError> {
     let mut statement = connection
         .prepare("SELECT DISTINCT dependency_type FROM task_dependencies")
@@ -3349,7 +3234,6 @@ fn ensure_command_is_new(
     Ok(())
 }
 
-/// Guards every ordinary job write; archive and restore use their dedicated transition path.
 fn require_draft_job(
     transaction: &Transaction<'_>,
     job_id: &str,
@@ -3439,9 +3323,6 @@ fn task_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Task> {
     })
 }
 
-/// Loads a job's dated non-working calendar exceptions as sorted canonical
-/// dates. Every scheduler-input loader merges these into the WorkingCalendar it
-/// builds, so exceptions live in the table rather than in calendar_json.
 fn load_calendar_exceptions(
     connection: &Connection,
     job_id: &str,
@@ -3453,9 +3334,6 @@ fn load_calendar_exceptions(
     let mut dates = Vec::new();
     for row in rows {
         let text = row?;
-        // Require the canonical round-trip (like the backup preflight) so
-        // hand-edited near-duplicates ("2026-8-1") surface as corrupt stored data
-        // rather than a confusing duplicate-exception error at schedule time.
         let date = NaiveDate::parse_from_str(&text, "%Y-%m-%d")
             .ok()
             .filter(|date| date.format("%Y-%m-%d").to_string() == text)
@@ -3569,8 +3447,6 @@ fn read_task_hierarchy(
     Ok((job_version, tasks, dependencies))
 }
 
-/// Parses a stored dependency-type code. The v8 CHECK constraint already limits
-/// the column, so an unknown code means the snapshot is corrupt.
 fn parse_dependency_type(code: &str) -> Result<DependencyType, ApplicationError> {
     DependencyType::from_code(code).ok_or_else(|| {
         ApplicationError::InvalidStoredData(format!("unknown dependency type {code}"))
@@ -3605,46 +3481,29 @@ fn task_has_dependencies(
         .map_err(Into::into)
 }
 
-/// Progress column values proposed for one task before they are persisted.
 struct ProposedProgress {
     percent_complete: Option<i64>,
     actual_start: Option<String>,
     actual_finish: Option<String>,
 }
 
-/// The single canonical edit substituted into the proposed schedule. Every write
-/// path validates the complete job through this seam so no committed edit can
-/// leave a schedule the pure scheduler would reject.
 enum ProposedEdit<'a> {
-    /// A leaf constraint or duration change; the candidate carries the new values.
     Task(&'a Task),
-    /// A job schedule-start/calendar change; `schedule_start` `None` leaves the
-    /// job without a schedule start.
     Schedule {
         schedule_start: Option<&'a str>,
         calendar: &'a WorkingCalendar,
     },
-    /// A job data-date change; `None` clears the data date.
     DataDate(Option<&'a str>),
-    /// A dated calendar-exception add/remove. The candidate date is applied to
-    /// the stored calendar's persisted exception set for the proposed run.
     CalendarException {
-        /// Canonical YYYY-MM-DD exception date.
         date: &'a str,
-        /// True adds the exception; false removes it.
         adding: bool,
     },
-    /// A leaf progress change; `None` clears the row back to unstatused.
     Progress {
         task_id: &'a str,
         values: Option<ProposedProgress>,
     },
 }
 
-/// Builds the complete proposed schedule from persisted constraints, progress,
-/// and the job data date, substituting a single candidate edit, and runs the
-/// pure scheduler before any canonical row is written. This keeps every
-/// scheduling-input write atomic with the full schedule the scheduler accepts.
 fn validate_proposed_schedule(
     transaction: &Transaction<'_>,
     job_id: &str,
@@ -3660,8 +3519,6 @@ fn validate_proposed_schedule(
         |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
     )?;
 
-    // The persisted exception set (sorted canonical dates) merged into every
-    // calendar. A CalendarException edit adds or removes its candidate date.
     let current_exceptions = load_calendar_exceptions(transaction, job_id)?;
     let proposed_exceptions = match edit {
         ProposedEdit::CalendarException { date, adding } => {
@@ -3682,9 +3539,6 @@ fn validate_proposed_schedule(
         _ => current_exceptions.clone(),
     };
 
-    // Resolve the proposed calendar and schedule start: a Schedule edit overrides
-    // both; every other edit reads the stored values. Persisted exceptions are
-    // merged onto whichever calendar is used for the proposed run.
     let (proposed_schedule_start, mut calendar): (Option<String>, WorkingCalendar) = match edit {
         ProposedEdit::Schedule {
             schedule_start,
@@ -3699,17 +3553,13 @@ fn validate_proposed_schedule(
     };
     calendar.exceptions = proposed_exceptions;
 
-    // Resolve the proposed data date: the DataDate edit overrides the stored value.
     let data_date_value = match edit {
         ProposedEdit::DataDate(value) => value.map(str::to_owned),
         _ => stored_data_date.clone(),
     };
 
-    // Without a schedule start the pure scheduler cannot run.
     let Some(schedule_start) = proposed_schedule_start else {
         return match edit {
-            // A Schedule edit may legally leave the job unset during setup, but
-            // only while no data date or task progress is stranded behind it.
             ProposedEdit::Schedule { .. } => {
                 let has_progress: bool = transaction.query_row(
                     "SELECT EXISTS(SELECT 1 FROM tasks WHERE job_id = ?1 AND (percent_complete IS NOT NULL OR actual_start IS NOT NULL OR actual_finish IS NOT NULL))",
@@ -3727,8 +3577,6 @@ fn validate_proposed_schedule(
                 }
                 Ok(())
             }
-            // Exceptions may be staged during setup: without a schedule start there
-            // is nothing to schedule and nothing an exception could invert.
             ProposedEdit::CalendarException { .. } => Ok(()),
             _ => Err(ApplicationError::ValidationFailed {
                 code: "schedule_start_required",
@@ -3808,8 +3656,6 @@ fn validate_proposed_schedule(
                 finish_no_later_than: fnlt.as_deref().map(parse_stored_constraint).transpose()?,
             });
         }
-        // Canonical mapping: unstatused rows (percent NULL/0 with no actuals) are
-        // omitted, matching the scheduler's treatment of absent progress.
         let has_signal =
             percent.unwrap_or(0) != 0 || actual_start.is_some() || actual_finish.is_some();
         if has_signal {
@@ -3855,9 +3701,6 @@ fn validate_proposed_schedule(
         })
         .collect::<Result<Vec<_>, ApplicationError>>()?;
 
-    // A Schedule edit only changes the schedule start, calendar, and (never)
-    // data date, so the task rows are identical across the current and proposed
-    // schedules; only the calendar inputs differ.
     let run =
         |schedule_start: NaiveDate, calendar: &WorkingCalendar, data_date: Option<NaiveDate>| {
             calculate_schedule_with_progress(
@@ -3875,13 +3718,6 @@ fn validate_proposed_schedule(
             )
         };
 
-    // For a Schedule edit, do not blame the edit for pre-existing invalidity
-    // (e.g. duration-less leaves mid-setup). When the current stored inputs
-    // already fail, the full proposed run would just short-circuit on the same
-    // structural defect, so probe the statused leaves in isolation: they always
-    // have durations and stand alone, so the scheduler reaches its progress
-    // normalization. A progress-class failure there is caused only by the
-    // calendar/schedule-start the edit chooses, so it is still rejected.
     if matches!(
         edit,
         ProposedEdit::Schedule { .. } | ProposedEdit::CalendarException { .. }
@@ -3955,34 +3791,26 @@ fn validate_proposed_schedule(
     Ok(())
 }
 
-/// Canonical instant text used for baseline snapshot rows, matching the schedule
-/// projection's serialized `NaiveDateTime` format (`YYYY-MM-DDTHH:MM:SS`).
 fn format_baseline_instant(instant: NaiveDateTime) -> String {
     instant.format("%Y-%m-%dT%H:%M:%S").to_string()
 }
 
-/// Round-trips a stored instant through the canonical serialized format,
-/// returning None when the text is non-canonical (e.g. "2026-8-1T5:00:00").
-/// Shared by the read path and the v7 backup preflight.
 fn canonical_instant(value: &str) -> Option<NaiveDateTime> {
     let parsed = NaiveDateTime::parse_from_str(value, "%Y-%m-%dT%H:%M:%S").ok()?;
     (parsed.format("%Y-%m-%dT%H:%M:%S").to_string() == value).then_some(parsed)
 }
 
-/// Parses a stored baseline instant; corrupt text surfaces as InvalidStoredData.
 fn parse_baseline_instant(value: &str) -> Result<NaiveDateTime, ApplicationError> {
     canonical_instant(value).ok_or_else(|| {
         ApplicationError::InvalidStoredData("baseline has an invalid instant".into())
     })
 }
 
-/// Comparison-default baseline leaf snapshot loaded for the Gantt read model.
 pub(crate) struct BaselineSnapshot {
     pub id: String,
     pub tasks: Vec<BaselineTaskSnapshot>,
 }
 
-/// One leaf row of a baseline snapshot with parsed canonical instants.
 pub(crate) struct BaselineTaskSnapshot {
     pub task_id: String,
     pub start: NaiveDateTime,
@@ -4018,9 +3846,6 @@ fn read_baseline(
         })
 }
 
-/// Runs the progress-aware scheduler over the job's current canonical inputs,
-/// returning the full result so baseline creation can snapshot leaf instants.
-/// A missing schedule start or a scheduler rejection surfaces as a typed error.
 fn compute_current_schedule(
     transaction: &Transaction<'_>,
     job_id: &str,
