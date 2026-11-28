@@ -42,9 +42,6 @@ jobs:
       - run: npm run test:browser
       - run: npm run build
 
-  # Rust checks run on Linux (1x billing). Mac/Windows builds and the Gantt
-  # performance benchmark are covered by the on-demand native-verification
-  # workflow and local batch testing.
   rust:
     name: Rust quality (Linux)
     runs-on: ubuntu-latest

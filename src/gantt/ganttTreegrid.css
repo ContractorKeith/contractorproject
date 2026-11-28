@@ -1,16 +1,10 @@
 .gantt-schedule {
   min-width: 0;
   --gantt-wbs-width: clamp(460px, 55vw, 720px);
-  /* Row height seats the stacked detail cells: a current line, the two-line
-     wrapping baseline fact in a three-line track (one spare line so a wrap
-     regression overflows rather than silently clipping), and a constraint line.
-     Compact equals the detail grid's total height (its floor); normal adds slack. */
   --row-h: 64px;
   --row-h-compact: 60px;
 }
 
-/* Everyday work keeps names legible. Diagnostics and baseline numbers remain
-   one toggle away; both presentations use the same rows and timeline facts. */
 .gantt-schedule--compact {
   --row-h: 44px;
   --row-h-compact: 44px;
@@ -256,9 +250,6 @@
   pointer-events: none;
 }
 
-/* Non-working-time shading sits behind the ruler, grid, and bars. DESIGN.md §184:
-   a flat 50% neutral fill over every non-working civil day, no hatch. Weekly and
-   exception days share the fill; exception rects carry an accessible label. */
 .gantt-timeline__nonworking-layer {
   position: absolute;
   inset: 0;
@@ -310,8 +301,6 @@
   opacity: 0.8;
 }
 
-/* Progress overlay: a darker fill over the bar. Progress is also stated as
-   visible % Done text in the treegrid, so this is never a color-only signal. */
 .gantt-timeline__task-progress {
   fill: var(--color-accent-900);
   opacity: 0.85;
@@ -319,7 +308,6 @@
   stroke-width: 0.5;
 }
 
-/* Vertical data-date marker: a 1.5px accent line with a small flag at the header. */
 .gantt-timeline__data-date {
   position: absolute;
   width: 0;
@@ -333,8 +321,6 @@
   top: 0;
   left: 4px;
   padding: 0 var(--space-1);
-  /* Surface/text pairing keeps the flag legible in light and dark themes; the
-     accent border ties it to the marker line. */
   color: var(--color-text);
   background: var(--color-surface);
   border: 1px solid var(--color-accent);
@@ -344,7 +330,6 @@
   white-space: nowrap;
 }
 
-/* Today is a civil-day context marker, distinct from the solid data-date line. */
 .gantt-timeline__today {
   position: absolute;
   width: 0;
@@ -408,46 +393,30 @@
   pointer-events: none;
 }
 
-/* Sized (with the tighter space-1 inline padding below) so no mounted WBS cell
-   clips at the default layout; "1.10"/"1.40"-style strings fit under system-ui. */
 .gantt-treegrid__wbs-column {
   width: 6%;
 }
 
-/* Name is the primary reading column, so it keeps a usable width; the date facts
-   are shortened to a civil date (time lives in the accessible name) to pay for it. */
 .gantt-treegrid__name-column {
   width: 7%;
 }
 
-/* Widened to seat the stacked baseline duration variance fact ("Baseline" alone
-   must clear the cell at the narrow pane). */
 .gantt-treegrid__duration-column {
   width: 12%;
 }
 
-/* The % Done cell reserves a nonshrinking "NN%" numeral, including clearance
-   for wider Linux fallback fonts. Its status word may ellipsize inside the
-   remaining width, so narrow panes never hide the percent. */
 .gantt-treegrid__progress-column {
   width: 9%;
 }
 
-/* Float keeps 15%; the stacked "Constraint / violated" fact needs it
-   (14% fails the constraint-fact fit assertion under wide fallback fonts). */
 .gantt-treegrid__float-column {
   width: 15%;
 }
 
-/* Date columns carry the widest facts; keep headroom for wide fallback fonts. */
 .gantt-treegrid__date-column {
   width: 19.5%;
 }
 
-/* Widened from 5% to seat the explicit per-link annotations ("T2 SS +120 min").
-   Long task ids break within the cell so a line never overflows horizontally.
-   The cell also drops to the tighter date-cell inline padding (see below) so the
-   usable text width stays generous at the 460px minimum layout. */
 .gantt-treegrid__predecessor-column {
   width: 12%;
 }
@@ -464,8 +433,6 @@
   box-shadow: inset 0 calc(-1 * var(--border-hairline)) var(--color-divider);
 }
 
-/* Tighten the date cells by content class so column insertions can't drift the
-   rule off them; keeps Start and Finish at padding parity. */
 .gantt-treegrid td:has(.gantt-treegrid__date),
 .gantt-treegrid td:has(.gantt-treegrid__duration),
 .gantt-treegrid td:has(.gantt-treegrid__predecessors),
@@ -473,8 +440,6 @@
   padding-inline: var(--space-1);
 }
 
-/* The narrower date columns recover space through tighter inline padding, keeping
-   their facts readable while the timeline width stays fixed. */
 .gantt-treegrid td:has(.gantt-treegrid__date) {
   padding-inline: 0;
 }
@@ -519,10 +484,6 @@
   color: var(--summary-text);
 }
 
-/* Hierarchy emphasis (heading family + weight) stays on the Name cell only. The
-   date/number cells keep the body weight so a summary's Start/Finish facts hold
-   their >=5% width headroom at the 19.5% date columns (weight 600 was the widest
-   instance and clipped the bar at the 460px minimum layout). */
 .gantt-treegrid__summary-row > th[role="rowheader"] {
   font-family: var(--font-heading);
   font-weight: var(--font-heading-weight);
@@ -565,10 +526,7 @@
 
 .gantt-treegrid__date--detail {
   display: grid;
-  /* current line / wrapping baseline fact (two lines + one spare) / constraint. */
   grid-template-rows: 12px 36px 12px;
-  /* Stretch each fact to its track so the spare vertical line is measurable and
-     a wrap regression overflows (rather than centering and hiding the clip). */
   align-items: stretch;
   gap: 0;
   width: 100%;
@@ -589,9 +547,6 @@
   white-space: normal;
 }
 
-/* The Duration cell stacks only the current value and its baseline fact (no
-   constraint line), so give the wrapping baseline row the remaining height.
-   Its first track matches Start/Finish so the current line shares their rhythm. */
 .gantt-treegrid__duration.gantt-treegrid__date--detail {
   grid-template-rows: 12px 1fr;
 }
@@ -612,8 +567,6 @@
     --row-h-compact: 50px;
   }
 
-  /* The 720px pane keeps the baseline fact to two lines, so a three-line middle
-     track leaves one spare line. */
   .gantt-treegrid__date--detail {
     grid-template-rows: 10px 30px 10px;
   }
@@ -623,7 +576,6 @@
     line-height: 10px;
   }
 
-  /* Keep the Duration current line aligned with Start/Finish at this breakpoint. */
   .gantt-treegrid__duration.gantt-treegrid__date--detail {
     grid-template-rows: 10px 1fr;
   }
@@ -673,29 +625,17 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Predecessor links flow comma-separated and wrap as one block, stretched to the
-   row track. The inline flow (vs one-per-line) keeps a two-link cell to ~3 lines
-   instead of 4 so it holds >=2 spare track lines at the compact 54px wide-screen
-   row. Long task ids break within a line so nothing overflows horizontally. */
 .gantt-treegrid__predecessors {
   display: grid;
   align-content: center;
   height: 100%;
   min-height: 36px;
   color: var(--color-neutral-700);
-  /* Heading family so the wide-font stress protocol (which swaps --font-heading)
-     actually covers this cell instead of leaving it on the body font. */
   font-family: var(--font-heading);
-  /* 8px/9px keeps a two-link cell of long ids to ~4 wrapped lines and seats 6-7
-     track lines in the compact 54-64px rows, so it holds >=2 spare lines (with
-     margin for wider Linux glyph metrics) at both stress layouts. */
   font-size: 8px;
   line-height: 9px;
   text-align: right;
   white-space: normal;
-  /* anywhere packs each line greedily (fewest wrapped lines, so multi-link cells
-     keep spare track lines); horizontal clipping is guarded by the integer
-     scrollWidth in the fit test, not the sub-pixel range-rect width. */
   overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
 }
@@ -843,10 +783,6 @@
     border-left-style: dashed;
   }
 
-  /* A 50% gray fill is stripped in forced-colors, so mark non-working runs with
-     system-colored edges instead: weekly runs get gray hairlines, exception
-     runs a dashed CanvasText outline (mirroring the baseline dashed treatment)
-     so they stay perceivable and distinct. */
   .gantt-timeline__nonworking {
     background: transparent;
     opacity: 1;

@@ -8,7 +8,6 @@ export interface ScheduleSummaryProps {
 
 export { scheduleSummaryFacts } from "./scheduleFacts";
 
-/** Compact, read-only answer strip for the job schedule. */
 export function ScheduleSummary({ readModel }: ScheduleSummaryProps) {
   const facts = scheduleSummaryFacts(readModel);
   const progressContext = readModel.dataDate

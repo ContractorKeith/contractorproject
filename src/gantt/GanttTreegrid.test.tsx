@@ -182,8 +182,6 @@ describe("GanttTreegrid", () => {
         name: /1\.1 Layout, start, 2026-08-17, baseline start 2026-08-17, variance \+0.042 calendar days/,
       }),
     ).toBeInTheDocument();
-    // Duration cell surfaces the Rust-derived baseline duration variance fact
-    // (unit dropped from the first number to shorten the narrow-cell fragment).
     expect(screen.getByTestId("duration-baseline-task-a")).toHaveTextContent(
       "Baseline 0.875 +0.125 days",
     );
@@ -192,14 +190,11 @@ describe("GanttTreegrid", () => {
         name: /1\.1 Layout, duration, 1 day, baseline duration 0.875 days, variance \+0.125 days/,
       }),
     ).toBeInTheDocument();
-    // The milestone row suppresses the duration baseline fact and its label.
     expect(screen.queryByTestId("duration-baseline-task-b")).not.toBeInTheDocument();
     expect(
       screen.getByRole("gridcell", { name: /1\.2 Inspection, duration, milestone, no baseline/ }),
     ).toBeInTheDocument();
     expect(layoutRow).toHaveTextContent("Critical");
-    // The Predecessors cell renders an explicit per-link annotation and an
-    // accessible name that spells out the relationship and signed lag.
     expect(layoutRow).toHaveTextContent("survey-control SS +0.25 days");
     expect(
       screen.getByRole("gridcell", {
@@ -219,7 +214,6 @@ describe("GanttTreegrid", () => {
     expect(screen.getByRole("rowheader", { name: /start no earlier than 2026-08-18, finish no later than 2026-08-20, constraint violated/ })).toBeInTheDocument();
     expect(screen.getByTestId("constraint-float-task-a")).toHaveTextContent("Constraintviolated");
 
-    // The % Done column renders visible percent text and an accessible progress fact.
     expect(screen.getByTestId("progress-task-a")).toHaveTextContent("42%");
     expect(
       screen.getByRole("gridcell", { name: /1\.1 Layout, percent complete, 42 percent complete, in progress, actual start 2026-08-17/ }),
@@ -287,7 +281,6 @@ describe("GanttTreegrid", () => {
     const bar = timeline.querySelector<SVGRectElement>('[data-timeline-task-id="task-a"]')!;
     const fill = timeline.querySelector<SVGRectElement>('[data-progress-task-id="task-a"]')!;
     expect(fill).toBeInTheDocument();
-    // The fill is exactly half of the bar width and shares its left edge.
     expect(fill.getAttribute("x")).toBe(bar.getAttribute("x"));
     expect(Number(fill.getAttribute("width"))).toBeCloseTo(Number(bar.getAttribute("width")) / 2, 5);
 
@@ -311,8 +304,6 @@ describe("GanttTreegrid", () => {
     const marker = screen.getByTestId("gantt-today-marker");
     expect(marker).toHaveAccessibleName("Today 2026-08-20");
     expect(marker).toHaveTextContent("Today 2026-08-20");
-    // Week zoom is 8 px/day; the baseline-expanded domain begins 2026-08-15
-    // and the timeline keeps its 32 px left padding.
     expect(marker).toHaveStyle({ left: "72px" });
   });
 
@@ -471,7 +462,6 @@ describe("GanttTreegrid", () => {
     const onActiveTaskChange = vi.fn();
     render(<GanttTreegrid readModel={model(fixtureRows)} onActiveTaskChange={onActiveTaskChange} />);
 
-    // The first row is the initial roving cell, reported on mount.
     expect(onActiveTaskChange).toHaveBeenLastCalledWith("summary");
 
     const summaryTask = screen.getByRole("rowheader", { name: /1 Site work, task/ });
@@ -479,8 +469,6 @@ describe("GanttTreegrid", () => {
     await user.keyboard("{ArrowDown}");
     expect(onActiveTaskChange).toHaveBeenLastCalledWith("task-a");
 
-    // Collapsing the summary hides the focused child; focus recovers to the
-    // summary and the callback follows that recovery.
     summaryTask.focus();
     await user.keyboard(" ");
     expect(screen.queryByRole("row", { name: /1\.1 Layout/ })).not.toBeInTheDocument();

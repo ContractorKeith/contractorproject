@@ -10,9 +10,7 @@ export interface Job {
   version: number;
   scheduleStart?: string | null;
   calendar?: WorkingCalendar;
-  /** Sorted canonical YYYY-MM-DD dated non-working calendar exceptions. */
   calendarExceptions?: string[];
-  /** Canonical YYYY-MM-DD job-local data date; null while the job is unstatused. */
   dataDate?: string | null;
 }
 
@@ -48,7 +46,6 @@ export interface Task {
   durationMinutes?: number | null;
   startNoEarlierThan?: string | null;
   finishNoLaterThan?: string | null;
-  /** Percent complete in [0, 100]; null is unstatused (equivalent to 0 with no actuals). */
   percentComplete?: number | null;
   actualStart?: string | null;
   actualFinish?: string | null;
@@ -60,7 +57,6 @@ export interface TaskHierarchy {
   tasks: Task[];
   dependencies?: FinishStartDependency[];
 }
-/** The four dependency relationship types, as canonical two-letter codes. */
 export type DependencyType = "FS" | "SS" | "FF" | "SF";
 export interface FinishStartDependency { predecessorTaskId: string; successorTaskId: string; dependencyType: DependencyType; lagMinutes: number; }
 
@@ -90,7 +86,6 @@ export interface TaskMutation {
   jobVersion: number;
 }
 export interface UpdateScheduleRequest { jobId: string; scheduleStart: string | null; calendar: WorkingCalendar; expectedJobVersion: number; }
-/** Add or remove a dated non-working calendar exception (canonical YYYY-MM-DD). */
 export interface CalendarExceptionRequest { jobId: string; date: string; expectedJobVersion: number; }
 export interface UpdateTaskDurationRequest { taskId: string; durationMinutes: number | null; expectedVersion: number; expectedJobVersion: number; }
 export type TaskConstraintKind = "start_no_earlier_than" | "finish_no_later_than";
@@ -103,13 +98,11 @@ export interface UpdateTaskConstraintRequest {
 }
 export interface UpdateJobDataDateRequest {
   jobId: string;
-  /** null clears the data date; a set value is a canonical ISO date-only string. */
   dataDate: string | null;
   expectedJobVersion: number;
 }
 export interface UpdateTaskProgressRequest {
   taskId: string;
-  /** When true the progress columns are cleared and percent/actuals are ignored. */
   clear: boolean;
   percentComplete: number | null;
   actualStart: string | null;

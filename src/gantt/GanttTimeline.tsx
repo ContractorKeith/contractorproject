@@ -21,12 +21,7 @@ const DAY_MS = 86_400_000;
 const HEADER_HEIGHT = 34;
 const LEFT_PADDING = 32;
 const RIGHT_PADDING = 160;
-// Non-working shading is drawn only when a single civil day is at least this many
-// pixels wide. Day (28), week (8), and month (2.4) qualify; quarter (0.8) is too
-// coarse to read a shaded day, so it renders no shading (documented in
-// GANTT_TIMELINE.md). Adjacent non-working days always merge into one rect.
 const MIN_SHADE_DAY_WIDTH = 2;
-// getUTCDay() index -> Rust CalendarWeekday code, for civil-day classification.
 const WEEKDAY_CODES = [
   "sunday",
   "monday",
@@ -57,7 +52,6 @@ interface GanttTimelineProps {
   todayDate?: string | undefined;
 }
 
-/** Supplemental rendering adapter. Every fact drawn here is also present in the treegrid. */
 export function GanttTimeline({
   readModel,
   rows,
@@ -238,8 +232,6 @@ export function GanttTimeline({
         }
       >
         <NonWorkingShading
-          // Default-guard so a stale payload without calendar facts degrades to
-          // no shading instead of a render crash.
           calendar={readModel.calendar ?? { workingWeekdays: [], exceptionDates: [] }}
           domainStart={domain.start}
           domainFinish={domain.finish}
@@ -361,23 +353,12 @@ export function GanttTimeline({
   );
 }
 
-/** One merged run of adjacent non-working civil days. */
 interface NonWorkingRun {
   startMs: number;
   endMs: number;
-  /** Sorted exception dates covered by this run (empty for weekly-only runs). */
   exceptionDates: string[];
 }
 
-/**
- * Paints DESIGN.md §184 non-working shading behind the timeline: a 50%
- * neutral fill over every non-working civil day (weekly non-working days plus
- * dated exceptions), drawn from the read model's calendar facts. This is
- * rendering from civil dates, not schedule math. Adjacent non-working days merge
- * into a single rect so a year-long domain stays cheap, and any rect covering an
- * exception keeps the distinct `data-nonworking="exception"` attribute plus an
- * accessible label so it is distinguishable from weekly non-working time.
- */
 function NonWorkingShading({
   calendar,
   domainStart,
@@ -392,8 +373,6 @@ function NonWorkingShading({
   height: number;
 }) {
   const runs = useMemo(
-    // Too-coarse zooms cannot render a legible shaded day; skip the
-    // O(domain-days) civil-day scan entirely there.
     () =>
       dayWidth < MIN_SHADE_DAY_WIDTH ? [] : nonWorkingRuns(calendar, domainStart, domainFinish),
     [calendar, domainStart, domainFinish, dayWidth],
@@ -426,7 +405,6 @@ function NonWorkingShading({
   );
 }
 
-/** Builds the merged non-working civil-day runs across the drawn domain. */
 function nonWorkingRuns(
   calendar: GanttCalendar,
   domainStart: number,
@@ -435,14 +413,12 @@ function nonWorkingRuns(
   const workingDays = new Set(calendar.workingWeekdays);
   const exceptions = new Set(calendar.exceptionDates);
   const start = new Date(domainStart * 60_000);
-  // Align to the civil (UTC-neutral) midnight of the first drawn day.
   let dayMs = Date.UTC(start.getUTCFullYear(), start.getUTCMonth(), start.getUTCDate());
   const endMs = domainFinish * 60_000;
   const runs: NonWorkingRun[] = [];
   let current: NonWorkingRun | null = null;
   while (dayMs <= endMs) {
     const iso = new Date(dayMs).toISOString().slice(0, 10);
-    // getUTCDay() is always 0-6, so the lookup is total.
     const weekday = WEEKDAY_CODES[new Date(dayMs).getUTCDay()]!;
     const isException = exceptions.has(iso);
     const nonWorking = isException || !workingDays.has(weekday);
@@ -460,7 +436,6 @@ function nonWorkingRuns(
   return runs;
 }
 
-/** Accessible name for an exception-bearing shading rect. */
 function exceptionLabel(dates: string[]): string {
   return dates.length === 1
     ? `Calendar exception ${dates[0]}`
@@ -596,9 +571,7 @@ function TimelineRow({
 }) {
   const x = minuteToX(parseLocalMinute(row.start), domainStart, dayWidth);
   const finishX = minuteToX(parseLocalMinute(row.finish), domainStart, dayWidth);
-  // Guard against pre-start actuals (finish before start) producing a negative bar.
   const width = Math.max(2, finishX - x);
-  // Progress fill is strictly proportioned from the Rust-provided percent.
   const progressPercent = Math.min(100, Math.max(0, row.percentComplete));
   const progressWidth = (width * progressPercent) / 100;
   const centerY = y + liveCenterOffset(row, rowHeight);
@@ -621,9 +594,6 @@ function TimelineRow({
         const predecessorIndex = visibleIndexById.get(predecessorId);
         if (!predecessor || predecessorIndex === undefined) return null;
         const predecessorY = HEADER_HEIGHT + predecessorIndex * rowHeight + liveCenterOffset(predecessor, rowHeight);
-        // Type-aware anchors, taken straight from the row instants (no schedule
-        // math): predecessor start for SS/SF, finish for FS/FF; successor start
-        // for FS/SS, finish for FF/SF.
         const predecessorAtStart =
           link.dependencyType === "SS" || link.dependencyType === "SF";
         const successorAtStart =
@@ -634,9 +604,6 @@ function TimelineRow({
           dayWidth,
         );
         const successorX = successorAtStart ? x : finishX;
-        // The link node id carries the type so parallel different-type links
-        // between the same pair are addressable. Critical highlighting stays
-        // pair-keyed: criticalPath carries no type (see GANTT_READ_MODEL.md).
         const pairId = `${predecessorId}->${row.taskId}`;
         const dependencyId = `${pairId}:${link.dependencyType}`;
         const critical = criticalEdges.has(pairId);
@@ -723,8 +690,6 @@ function timelineDomain(readModel: GanttReadModel): {
   const starts = [parseLocalMinute(readModel.scheduleStart)];
   const finishes = [parseLocalMinute(readModel.scheduleFinish)];
   if (readModel.dataDate) {
-    // Keep the data-date marker inside the drawn ruler/grid even when it sits
-    // beyond the last finish (e.g. an all-complete job with early actuals).
     const dataDateMinute = parseLocalMinute(readModel.dataDate);
     starts.push(dataDateMinute);
     finishes.push(dataDateMinute);
@@ -737,11 +702,6 @@ function timelineDomain(readModel: GanttReadModel): {
       finishes.push(parseLocalMinute(row.baseline.finish));
     }
   }
-  // Anchor the domain to civil-day boundaries: floor the start to midnight and
-  // ceil the finish to the next midnight. This keeps ruler ticks, grid rules,
-  // and non-working shading rects on the same civil-day columns. Bars keep their
-  // exact instant x (minuteToX is unchanged); they only shift uniformly with the
-  // new anchor.
   const rawStart = Math.min(...starts) - DAY_MINUTES;
   const rawFinish = Math.max(...finishes) + DAY_MINUTES;
   const start = Math.floor(rawStart / DAY_MINUTES) * DAY_MINUTES;

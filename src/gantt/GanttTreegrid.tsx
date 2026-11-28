@@ -40,21 +40,15 @@ interface ActiveCell {
 
 export interface GanttTreegridProps {
   readModel: GanttReadModel;
-  /** Job calendar workday length in minutes. Defaults for older consumers. */
   workdayDurationMinutes?: number;
   ariaLabel?: string;
   viewportHeight?: number;
   todayDate?: string | undefined;
-  /** The application starts compact; verification consumers can retain all facts. */
   initialDetailsVisible?: boolean;
-  /** Task already selected by a sibling editor when this projection first mounts. */
   initialActiveTaskId?: string | null;
-  /** Notified with the focused task id (null when none) so a sibling surface can
-   * follow the roving cell — e.g. the schedule-explanation panel. */
   onActiveTaskChange?: (taskId: string | null) => void;
 }
 
-/** Authoritative, keyboard-operable work-breakdown projection for a Gantt schedule. */
 export function GanttTreegrid({
   readModel,
   workdayDurationMinutes = 480,
@@ -131,9 +125,6 @@ export function GanttTreegrid({
 
   useLayoutEffect(() => {
     if (initialActiveRowIndex < 0 || initialScrollRowHeightRef.current === rowHeight) return;
-    // The initial offset uses the 28px fallback before CSS is measured. Re-run
-    // positioning after measurement so an offscreen selected task receives the
-    // mounted roving tab stop without taking document focus.
     rowVirtualizer.scrollToIndex(initialActiveRowIndex, { align: "auto" });
     initialScrollRowHeightRef.current = rowHeight;
   }, [initialActiveRowIndex, rowHeight, rowVirtualizer]);
@@ -206,11 +197,6 @@ export function GanttTreegrid({
     [focusMountedCell, rowVirtualizer],
   );
 
-  // Follow the focused task id (including collapse-driven focus recovery, which
-  // updates activeCell to the nearest visible ancestor). The grid markup is
-  // untouched; this only notifies a sibling surface such as the explanation panel.
-  // The callback is held in a ref so an inline-lambda consumer cannot re-fire the
-  // effect or loop; the notify depends only on the focused task id.
   const onActiveTaskChangeRef = useRef(onActiveTaskChange);
   onActiveTaskChangeRef.current = onActiveTaskChange;
   useEffect(() => {
@@ -372,7 +358,6 @@ export function GanttTreegrid({
   function toggleDetails() {
     const next = !detailsVisible;
     setDetailsVisible(next);
-    // Keep the roving tab stop on the same task when its diagnostic cell hides.
     if (!next) setActiveCell((current) => current ? { ...current, columnIndex: Math.min(current.columnIndex, 5) } : null);
   }
 
@@ -691,10 +676,6 @@ function ScheduleDate({
 }
 
 function DurationValue({ row, workdayDurationMinutes }: { row: GanttRow; workdayDurationMinutes: number }) {
-  // Visible duration plus the Rust-derived baseline duration variance fact, so
-  // schedule slippage in scope is text, not color-only. Summaries carry no
-  // baseline and simply show their rolled-up duration. Milestones (zero-length)
-  // suppress the duration fact — their slippage already shows on Start/Finish.
   const baseline = row.baseline;
   const showBaseline = baseline != null && !row.milestone;
   return (
@@ -712,7 +693,6 @@ function DurationValue({ row, workdayDurationMinutes }: { row: GanttRow; workday
 }
 
 function ProgressValue({ row }: { row: GanttRow }) {
-  // Visible percent text plus a compact status word so state is never color-only.
   return (
     <span
       className={`gantt-treegrid__progress gantt-treegrid__progress--${row.progressStatus}`}
@@ -760,11 +740,6 @@ function FloatValue({ row, workdayDurationMinutes }: { row: GanttRow; workdayDur
   );
 }
 
-// The Predecessors cell always renders explicit per-link annotations so a bare
-// id can never be mistaken for FS+0. Each link reads "T2 SS +0.25 days" (the lag
-// text is dropped at zero: "T2 FS"). Links flow comma-separated and wrap in
-// reading order; the inline flow keeps multi-link cells compact enough to hold
-// spare vertical track lines at the compact wide-screen row height.
 function PredecessorValue({ row, workdayDurationMinutes }: { row: GanttRow; workdayDurationMinutes: number }) {
   if (row.predecessors.length === 0) {
     return <span data-testid={`predecessors-${row.taskId}`}>None</span>;
@@ -776,13 +751,11 @@ function PredecessorValue({ row, workdayDurationMinutes }: { row: GanttRow; work
   );
 }
 
-// Visible annotation for one predecessor link, e.g. "T2 SS +0.25 days" or "T2 FS".
 function predecessorAnnotation(link: GanttPredecessorLink, workdayDurationMinutes: number): string {
   if (link.lagMinutes === 0) return `${link.taskId} ${link.dependencyType}`;
   return `${link.taskId} ${link.dependencyType} ${formatSignedDays(link.lagMinutes, workdayDurationMinutes)}`;
 }
 
-// Full spoken relationship name for a dependency type code.
 function dependencyTypeName(type: GanttDependencyType): string {
   switch (type) {
     case "FS":
@@ -796,8 +769,6 @@ function dependencyTypeName(type: GanttDependencyType): string {
   }
 }
 
-// Accessible fragment for one predecessor link, joined into the row label,
-// e.g. "predecessor T2, start-to-start, lag +0.25 days".
 function predecessorLinkLabel(link: GanttPredecessorLink, workdayDurationMinutes: number): string {
   const lag =
     link.lagMinutes === 0
@@ -818,15 +789,12 @@ function cellKey(cell: ActiveCell): string {
   return `${cell.taskId}:${cell.columnIndex}`;
 }
 
-// Shared with the explanation panel; the lockstep instant format is a contract.
 const formatLocalDateTime = formatInstant;
 
-// Civil date only for all schedule surfaces.
 function formatLocalDate(value: string): string {
   return value.slice(0, 10);
 }
 
-// Visible baseline duration fact, with duration and variance in working days.
 function baselineDurationFact(baseline: NonNullable<GanttRow["baseline"]>, workdayDurationMinutes: number): string {
   return `Baseline ${formatDays(baseline.durationMinutes, workdayDurationMinutes)} ${formatSignedDays(baseline.durationVarianceMinutes, workdayDurationMinutes)}`;
 }
@@ -883,7 +851,6 @@ function constraintLabel(row: GanttRow): string {
 }
 
 function baselineDurationLabel(row: GanttRow, workdayDurationMinutes: number): string {
-  // Milestones suppress the visible duration fact, so the label matches.
   if (!row.baseline || row.milestone) return "no baseline";
   return `baseline duration ${formatDayQuantity(row.baseline.durationMinutes, workdayDurationMinutes)}, variance ${formatSignedDays(row.baseline.durationVarianceMinutes, workdayDurationMinutes)}`;
 }
@@ -892,6 +859,5 @@ function baselineLabel(row: GanttRow, field: "start" | "finish"): string {
   if (!row.baseline) return "no baseline";
   const value = field === "start" ? row.baseline.start : row.baseline.finish;
   const variance = field === "start" ? row.baseline.startVarianceMinutes : row.baseline.finishVarianceMinutes;
-  // Start/finish variance is elapsed calendar time, expressed in calendar days.
   return `baseline ${field} ${formatLocalDate(value)}, variance ${formatSignedCalendarDays(variance)}`;
 }
