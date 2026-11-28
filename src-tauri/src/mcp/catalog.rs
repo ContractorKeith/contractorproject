@@ -290,9 +290,10 @@ static TOOLS: &[ToolSpec] = &[
             opt(
                 "expectedScheduleInputs",
                 "object",
-                "{ scheduleStart, calendar } as you last read them; when given, only a change \
-                 to these inputs returns version_conflict (with conflictingInputs), not a \
-                 newer job version",
+                "{ scheduleStart, calendar } as you last read them; both keys are required and \
+                 scheduleStart: null asserts you read no schedule start. When given, only a \
+                 change to these inputs returns version_conflict (with conflictingInputs), not \
+                 a newer job version. Omit it to keep the expectedJobVersion check",
             ),
         ],
     },
@@ -350,8 +351,9 @@ static TOOLS: &[ToolSpec] = &[
             opt(
                 "expectedDataDate",
                 "string|null",
-                "The data date as you last read it; when given, only a change to the data \
-                 date returns version_conflict, not a newer job version",
+                "The data date as you last read it; null asserts you read no data date. When \
+                 given, only a change to the data date returns version_conflict, not a newer \
+                 job version. Omit it to keep the expectedJobVersion check",
             ),
         ],
     },

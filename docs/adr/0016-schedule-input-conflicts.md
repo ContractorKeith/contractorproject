@@ -23,6 +23,11 @@ banner did not get stuck (issue #100).
   present, the store compares it with the persisted inputs inside the write
   transaction and ignores the job version. When it is absent, the old
   `expectedJobVersion` check applies unchanged.
+- `null` is an expectation, never a stand-in for omission. Both keys of
+  `expectedScheduleInputs` are required, so a payload that leaves out
+  `scheduleStart` is rejected rather than read as "no schedule start".
+  Omitting `expectedDataDate` keeps the job-version check; sending `null`
+  asserts that no data date was read.
 - The weekly calendar compares as a weekday set plus start and length.
   Calendar exceptions are not part of it: `update_schedule` never writes them
   (ADR 0005).
@@ -36,10 +41,16 @@ banner did not get stuck (issue #100).
 - A successful write still bumps the job version once and writes one audit
   record. A rejected write changes nothing.
 - `ScheduleSettings` keeps each draft as `{ basis, values }`. It sends the
-  basis as the expected inputs and shows the conflict banner when the basis no
-  longer matches the persisted job, or when the save is rejected. It does not
-  track job versions. "Refresh schedule" moves the basis to the reloaded values
-  and keeps the pending values, so the next save overwrites on purpose.
+  basis as the expected inputs and does not track job versions. The schedule
+  draft and the data-date draft are stale separately: each one is stale when
+  its basis no longer matches the persisted job, or when its own save was
+  rejected. One banner shows while either is stale.
+- "Refresh schedule" moves the basis to the reloaded values only for a draft
+  that was stale when it was clicked, and keeps the pending values, so the next
+  save of that draft overwrites on purpose. A draft that was not stale keeps
+  its basis. If the reload shows another writer changed its inputs, the banner
+  stays until a second refresh, so no draft is ever moved onto another
+  writer's change without the banner having covered it.
 
 ## Consequences
 

@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { App } from "./App";
 import type { JobClient } from "./api/jobs";
-import type { Job, TaskMutation, UpdateScheduleRequest, UpdateTaskConstraintRequest, WorkingCalendar } from "./types/jobs";
+import type { Job, TaskMutation, UpdateJobDataDateRequest, UpdateScheduleRequest, UpdateTaskConstraintRequest, WorkingCalendar } from "./types/jobs";
 
 describe("job workspace", () => {
   beforeEach(() => {
@@ -1911,6 +1911,59 @@ describe("job workspace", () => {
     expect(await screen.findByText("Schedule settings saved.")).toBeInTheDocument();
     expect(persisted.job.scheduleStart).toBe("2026-08-24");
   });
+
+  it("refreshes only the draft that conflicted, so another writer's schedule change still needs its own refresh", async () => {
+    const user = userEvent.setup();
+    const { client, persisted, updateSchedule, updateJobDataDate } = scheduleInputsServer();
+    const banner = () => screen.queryByText(/Schedule inputs changed elsewhere/);
+
+    render(<App client={client} />);
+    await user.click(await screen.findByRole("button", { name: `Open schedule for ${persisted.job.name}` }));
+    const startField = screen.getByLabelText(`Schedule start for ${persisted.job.name}`);
+    const dataDateField = screen.getByLabelText(`Data date for ${persisted.job.name}`);
+    await user.clear(startField);
+    await user.type(startField, "2026-08-24");
+    await user.type(dataDateField, "2026-08-18");
+
+    persisted.job = {
+      ...persisted.job,
+      version: persisted.job.version + 1,
+      scheduleStart: "2026-08-31",
+      dataDate: "2026-08-19",
+    };
+    await user.click(screen.getByRole("button", { name: "Save data date" }));
+    await waitFor(() => expect(banner()).toBeInTheDocument());
+
+    await user.click(screen.getByRole("button", { name: "Refresh schedule" }));
+    await waitFor(() => expect(startField).toBeEnabled());
+    expect(banner()).toBeInTheDocument();
+    expect(startField).toHaveValue("2026-08-24");
+    expect(dataDateField).toHaveValue("2026-08-18");
+
+    await user.click(screen.getByRole("button", { name: "Save schedule settings" }));
+    await waitFor(() => expect(updateSchedule).toHaveBeenCalledTimes(1));
+    expect(updateSchedule).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        expectedScheduleInputs: { scheduleStart: "2026-08-17", calendar: defaultCalendar() },
+      }),
+    );
+    expect(persisted.job.scheduleStart).toBe("2026-08-31");
+    expect(banner()).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Save data date" }));
+    await waitFor(() => expect(persisted.job.dataDate).toBe("2026-08-18"));
+    expect(updateJobDataDate).toHaveBeenLastCalledWith(
+      expect.objectContaining({ dataDate: "2026-08-18", expectedDataDate: "2026-08-19" }),
+    );
+    await waitFor(() => expect(startField).toBeEnabled());
+    expect(banner()).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Refresh schedule" }));
+    await waitFor(() => expect(banner()).not.toBeInTheDocument());
+    await user.click(screen.getByRole("button", { name: "Save schedule settings" }));
+    expect(await screen.findByText("Schedule settings saved.")).toBeInTheDocument();
+    expect(persisted.job.scheduleStart).toBe("2026-08-24");
+  });
 });
 
 function scheduleInputsServer() {
@@ -1932,6 +1985,12 @@ function scheduleInputsServer() {
     }
     return Promise.resolve(bump({ scheduleStart: request.scheduleStart, calendar: request.calendar }));
   });
+  const updateJobDataDate = vi.fn().mockImplementation((request: UpdateJobDataDateRequest) => {
+    if (request.expectedDataDate === undefined || request.expectedDataDate !== (persisted.job.dataDate ?? null)) {
+      return Promise.reject({ kind: "version_conflict", message: "job changed: dataDate no longer match the values you read" });
+    }
+    return Promise.resolve(bump({ dataDate: request.dataDate }));
+  });
   const client: JobClient = {
     listJobs: vi.fn().mockImplementation(() => Promise.resolve([persisted.job])),
     createJob: vi.fn(),
@@ -1940,6 +1999,7 @@ function scheduleInputsServer() {
     ),
     createTask: vi.fn(), updateTask: vi.fn(), reorderTask: vi.fn(),
     updateSchedule,
+    updateJobDataDate,
     listBaselines: vi.fn().mockImplementation(() => Promise.resolve(persisted.baselines)),
     createBaseline: vi.fn().mockImplementation((request: { name: string }) => {
       const baseline = {
@@ -1965,7 +2025,7 @@ function scheduleInputsServer() {
       return Promise.resolve(undefined);
     }),
   };
-  return { client, persisted, updateSchedule };
+  return { client, persisted, updateSchedule, updateJobDataDate };
 }
 
 function defaultCalendar(): WorkingCalendar {

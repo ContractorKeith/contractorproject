@@ -1300,18 +1300,20 @@ function ScheduleSettings({
   const [dataDateDraft, setDataDateDraft] = useState<DataDateDraft | null>(null);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
-  const [saveConflict, setSaveConflict] = useState(false);
+  const [scheduleRejected, setScheduleRejected] = useState(false);
+  const [dataDateRejected, setDataDateRejected] = useState(false);
   if (!client.updateSchedule) return null;
   const start = scheduleDraft?.start ?? persistedStart;
   const calendar = scheduleDraft?.calendar ?? persistedCalendar;
   const dataDate = dataDateDraft?.value ?? persistedDataDate;
   const scheduleBasis = scheduleDraft?.basis ?? { start: persistedStart, calendar: persistedCalendar };
   const dataDateBasis = dataDateDraft?.basis ?? persistedDataDate;
-  const conflict =
-    saveConflict ||
+  const scheduleStale =
+    scheduleRejected ||
     scheduleBasis.start !== persistedStart ||
-    !calendarsEqual(scheduleBasis.calendar, persistedCalendar) ||
-    dataDateBasis !== persistedDataDate;
+    !calendarsEqual(scheduleBasis.calendar, persistedCalendar);
+  const dataDateStale = dataDateRejected || dataDateBasis !== persistedDataDate;
+  const conflict = scheduleStale || dataDateStale;
   const editSchedule = (change: (draft: ScheduleInputs) => Partial<ScheduleInputs>) =>
     setScheduleDraft((current) => {
       const draft = current ?? {
@@ -1336,10 +1338,10 @@ function ScheduleSettings({
       onJobChange(snapshot.job);
       onHierarchyChange(snapshot.hierarchy);
       setDataDateDraft(null);
-      setSaveConflict(false);
+      setDataDateRejected(false);
       setMessage("Data date saved.");
     } catch (reason: unknown) {
-      if (isVersionConflict(reason)) setSaveConflict(true);
+      if (isVersionConflict(reason)) setDataDateRejected(true);
       setMessage(errorMessage(reason));
     } finally {
       setSaving(false);
@@ -1352,17 +1354,22 @@ function ScheduleSettings({
       const snapshot = await loadJobSnapshot(client, job.id);
       onJobChange(snapshot.job);
       onHierarchyChange(snapshot.hierarchy);
-      setScheduleDraft((current) =>
-        current && {
-          ...current,
-          basis: {
-            start: snapshot.job.scheduleStart ?? "",
-            calendar: snapshot.job.calendar ?? DEFAULT_CALENDAR,
+      if (scheduleStale) {
+        setScheduleDraft((current) =>
+          current && {
+            ...current,
+            basis: {
+              start: snapshot.job.scheduleStart ?? "",
+              calendar: snapshot.job.calendar ?? DEFAULT_CALENDAR,
+            },
           },
-        },
-      );
-      setDataDateDraft((current) => current && { ...current, basis: snapshot.job.dataDate ?? "" });
-      setSaveConflict(false);
+        );
+        setScheduleRejected(false);
+      }
+      if (dataDateStale) {
+        setDataDateDraft((current) => current && { ...current, basis: snapshot.job.dataDate ?? "" });
+        setDataDateRejected(false);
+      }
     } catch (reason: unknown) {
       setMessage(errorMessage(reason));
     } finally {
@@ -1389,11 +1396,11 @@ function ScheduleSettings({
           .then((updatedJob) => {
             onJobChange(updatedJob);
             setScheduleDraft(null);
-            setSaveConflict(false);
+            setScheduleRejected(false);
             setMessage("Schedule settings saved.");
           })
           .catch((reason: unknown) => {
-            if (isVersionConflict(reason)) setSaveConflict(true);
+            if (isVersionConflict(reason)) setScheduleRejected(true);
             setMessage(errorMessage(reason));
           })
           .finally(() => setSaving(false));

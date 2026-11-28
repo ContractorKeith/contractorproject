@@ -447,3 +447,36 @@ fn expected_inputs_are_optional_on_the_wire_and_a_null_data_date_is_an_expectati
     .expect("data date request expecting no prior value");
     assert_eq!(expecting_unset.expected_data_date, Some(None));
 }
+
+#[test]
+fn expected_schedule_inputs_must_state_the_schedule_start_even_when_null() {
+    let calendar = serde_json::json!({
+        "workingWeekdays": ["monday"],
+        "workdayStartMinute": 480,
+        "workdayDurationMinutes": 480
+    });
+    let request = |expected: serde_json::Value| {
+        serde_json::from_value::<UpdateScheduleRequest>(serde_json::json!({
+            "jobId": "job-1",
+            "scheduleStart": "2026-08-17",
+            "calendar": calendar,
+            "expectedJobVersion": 1,
+            "expectedScheduleInputs": expected
+        }))
+    };
+
+    let missing = request(serde_json::json!({ "calendar": calendar }));
+    assert!(
+        missing.is_err(),
+        "a missing expected scheduleStart must not default to null"
+    );
+
+    let unset = request(serde_json::json!({ "scheduleStart": null, "calendar": calendar }))
+        .expect("an explicit null schedule start is an expectation");
+    assert_eq!(
+        unset
+            .expected_schedule_inputs
+            .map(|inputs| inputs.schedule_start),
+        Some(None)
+    );
+}

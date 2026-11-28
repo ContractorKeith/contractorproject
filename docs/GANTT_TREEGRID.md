@@ -135,7 +135,9 @@ Rust rejects the save only when one of those persisted inputs changed (ADR
 0016). A sibling command that bumps the job version without touching them, such
 as a baseline create or switch or a task edit, leaves the draft alone and never
 raises the conflict banner. The banner appears when the persisted job no longer
-matches the draft's basis, or when Rust rejects the save.
+matches the draft's basis, or when Rust rejects the save. "Refresh schedule"
+re-bases only the draft that was stale, so a data-date conflict never quietly
+moves a schedule draft onto another writer's schedule change.
 
 Adding or removing a **dated calendar exception** is treated the same way. It
 bumps the job version and changes the exception list, but it does not touch the

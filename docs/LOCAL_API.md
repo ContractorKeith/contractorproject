@@ -133,7 +133,7 @@ Return stable machine-readable error kinds:
 - `provider_unavailable`
 - `duplicate_command`
 
-Validation failures include field paths and safe remediation details. Version conflicts return the current version and require an intentional refresh; they never silently overwrite newer work. When `update_schedule` gets `expectedScheduleInputs` (`{ scheduleStart, calendar }`) or `update_job_data_date` gets `expectedDataDate`, the write is checked against those persisted inputs instead of the job version. A mismatch is still a `version_conflict`, and its `conflictingInputs` lists `scheduleStart`, `calendar`, or `dataDate` (ADR 0016).
+Validation failures include field paths and safe remediation details. Version conflicts return the current version and require an intentional refresh; they never silently overwrite newer work. When `update_schedule` gets `expectedScheduleInputs` (`{ scheduleStart, calendar }`) or `update_job_data_date` gets `expectedDataDate`, the write is checked against those persisted inputs instead of the job version. A mismatch is still a `version_conflict`, and its `conflictingInputs` lists `scheduleStart`, `calendar`, or `dataDate` (ADR 0016). Omit either field to keep the `expectedJobVersion` check. `null` is meaningful, not a stand-in for omission: `expectedDataDate: null` and `expectedScheduleInputs.scheduleStart: null` assert "I read no value", and both keys of `expectedScheduleInputs` are required.
 
 Task hierarchy queries return the owning job version plus a deterministic flat pre-order list. Parent IDs and sort keys preserve nesting without making the UI or agent adapter an alternate source of hierarchy truth.
 
