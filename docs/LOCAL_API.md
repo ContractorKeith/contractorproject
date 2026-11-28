@@ -79,10 +79,10 @@ fields as the matching desktop command:
 - `reorder_task(taskId, newParentTaskId?, newSiblingIndex, expectedVersion, expectedJobVersion)`
 - `add_dependency(jobId, predecessorTaskId, successorTaskId, dependencyType?, lagMinutes, expectedJobVersion)` — both tasks must be scheduled leaf tasks
 - `remove_dependency(jobId, predecessorTaskId, successorTaskId, dependencyType?, expectedJobVersion)`
-- `update_schedule(jobId, scheduleStart?, calendar, expectedJobVersion)`
+- `update_schedule(jobId, scheduleStart?, calendar, expectedJobVersion, expectedScheduleInputs?)`
 - `update_task_duration(taskId, durationMinutes?, expectedVersion, expectedJobVersion)`
 - `update_task_constraint(taskId, kind, value?, expectedVersion, expectedJobVersion)`
-- `update_job_data_date(jobId, dataDate?, expectedJobVersion)`
+- `update_job_data_date(jobId, dataDate?, expectedJobVersion, expectedDataDate?)`
 - `add_calendar_exception(jobId, date, expectedJobVersion)`
 - `remove_calendar_exception(jobId, date, expectedJobVersion)`
 - `update_task_progress(taskId, clear, percentComplete?, actualStart?, actualFinish?, expectedVersion, expectedJobVersion)`
@@ -133,7 +133,7 @@ Return stable machine-readable error kinds:
 - `provider_unavailable`
 - `duplicate_command`
 
-Validation failures include field paths and safe remediation details. Version conflicts return the current version and require an intentional refresh; they never silently overwrite newer work.
+Validation failures include field paths and safe remediation details. Version conflicts return the current version and require an intentional refresh; they never silently overwrite newer work. When `update_schedule` gets `expectedScheduleInputs` (`{ scheduleStart, calendar }`) or `update_job_data_date` gets `expectedDataDate`, the write is checked against those persisted inputs instead of the job version. A mismatch is still a `version_conflict`, and its `conflictingInputs` lists `scheduleStart`, `calendar`, or `dataDate` (ADR 0016).
 
 Task hierarchy queries return the owning job version plus a deterministic flat pre-order list. Parent IDs and sort keys preserve nesting without making the UI or agent adapter an alternate source of hierarchy truth.
 

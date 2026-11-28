@@ -69,6 +69,7 @@ fn job_with_leaf(service: &ApplicationService) -> (String, String) {
                 schedule_start: Some(MONDAY.into()),
                 calendar: working_calendar(),
                 expected_job_version: job.version,
+                expected_schedule_inputs: None,
             },
         )
         .expect("schedule");
@@ -353,6 +354,7 @@ fn an_exception_that_inverts_persisted_actuals_rejects_atomically() {
                 job_id: job_id.clone(),
                 data_date: Some("2026-08-21".into()),
                 expected_job_version: version,
+                expected_data_date: None,
             },
         )
         .expect("data date");
@@ -416,6 +418,7 @@ fn a_pre_existing_structural_defect_is_not_blamed_on_the_exception() {
                 schedule_start: Some(MONDAY.into()),
                 calendar: working_calendar(),
                 expected_job_version: job.version,
+                expected_schedule_inputs: None,
             },
         )
         .expect("schedule");
@@ -830,6 +833,7 @@ fn a_valid_exception_staged_before_a_schedule_start_stays_healthy() {
                 schedule_start: Some(MONDAY.into()),
                 calendar: working_calendar(),
                 expected_job_version: version,
+                expected_schedule_inputs: None,
             },
         )
         .expect("set start with a staged exception");
@@ -893,6 +897,7 @@ fn a_staged_exception_that_inverts_later_actuals_is_caught_at_statusing() {
                 job_id: job_id.clone(),
                 data_date: Some("2026-08-21".into()),
                 expected_job_version: version,
+                expected_data_date: None,
             },
         )
         .expect("data date");
@@ -938,6 +943,7 @@ fn update_schedule_strips_client_supplied_exceptions_from_calendar_json() {
                 schedule_start: Some(MONDAY.into()),
                 calendar,
                 expected_job_version: version,
+                expected_schedule_inputs: None,
             },
         )
         .expect("update schedule");

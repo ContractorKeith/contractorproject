@@ -85,7 +85,8 @@ export interface TaskMutation {
   task: Task;
   jobVersion: number;
 }
-export interface UpdateScheduleRequest { jobId: string; scheduleStart: string | null; calendar: WorkingCalendar; expectedJobVersion: number; }
+export interface ExpectedScheduleInputs { scheduleStart: string | null; calendar: WorkingCalendar; }
+export interface UpdateScheduleRequest { jobId: string; scheduleStart: string | null; calendar: WorkingCalendar; expectedJobVersion: number; expectedScheduleInputs?: ExpectedScheduleInputs; }
 export interface CalendarExceptionRequest { jobId: string; date: string; expectedJobVersion: number; }
 export interface UpdateTaskDurationRequest { taskId: string; durationMinutes: number | null; expectedVersion: number; expectedJobVersion: number; }
 export type TaskConstraintKind = "start_no_earlier_than" | "finish_no_later_than";
@@ -100,6 +101,7 @@ export interface UpdateJobDataDateRequest {
   jobId: string;
   dataDate: string | null;
   expectedJobVersion: number;
+  expectedDataDate?: string | null;
 }
 export interface UpdateTaskProgressRequest {
   taskId: string;

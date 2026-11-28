@@ -31,13 +31,11 @@ those docs leave out, grouped by area.
 - A committed baseline create or switch is never reported as failed because the
   follow-up reload failed. The create handler clears the name field only after
   the reload succeeds.
-- When `ScheduleSettings` saves, the job version advances. The save then
-  re-baselines the dirty schedule draft, the persisted refs (`scheduleBaseRef`),
-  and the data-date draft (`dataDateBaseVersion`). Missing any of them raises a
-  phantom conflict banner on the fresh version, rebases against stale values, or
-  wedges the banner until the component remounts. Draft rebasing for sibling
-  commands is stated in `docs/GANTT_TREEGRID.md`, "Schedule-settings drafts and
-  calendar exceptions".
+- `ScheduleSettings` does not track the job version. Each draft carries the
+  persisted values it was based on and sends them as the expected inputs, and
+  Rust rejects the save only when those inputs changed (ADR 0016). Sibling
+  commands are covered in `docs/GANTT_TREEGRID.md`, "Schedule-settings drafts
+  and calendar exceptions".
 - The schedule-settings save sends only the weekly-calendar fields. Dated
   exceptions belong to the add and remove commands (ADR 0005).
 

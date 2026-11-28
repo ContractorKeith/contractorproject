@@ -1258,6 +1258,28 @@ const DEFAULT_CALENDAR: WorkingCalendar = {
   workdayDurationMinutes: 480,
 };
 
+interface ScheduleInputs {
+  start: string;
+  calendar: WorkingCalendar;
+}
+
+interface ScheduleDraft extends ScheduleInputs {
+  basis: ScheduleInputs;
+}
+
+interface DataDateDraft {
+  basis: string;
+  value: string;
+}
+
+function weeklyCalendar(calendar: WorkingCalendar): WorkingCalendar {
+  return {
+    workingWeekdays: [...calendar.workingWeekdays],
+    workdayStartMinute: calendar.workdayStartMinute,
+    workdayDurationMinutes: calendar.workdayDurationMinutes,
+  };
+}
+
 function ScheduleSettings({
   job,
   hierarchy,
@@ -1271,55 +1293,34 @@ function ScheduleSettings({
   onHierarchyChange: (hierarchy: TaskHierarchy) => void;
   onJobChange: (job: Job) => void;
 }) {
-  const [start, setStart] = useState(job.scheduleStart ?? "");
-  const [calendar, setCalendar] = useState<WorkingCalendar>(
-    job.calendar ?? DEFAULT_CALENDAR,
-  );
-  const [baseVersion, setBaseVersion] = useState<number | null>(null);
+  const persistedStart = job.scheduleStart ?? "";
+  const persistedCalendar = job.calendar ?? DEFAULT_CALENDAR;
+  const persistedDataDate = job.dataDate ?? "";
+  const [scheduleDraft, setScheduleDraft] = useState<ScheduleDraft | null>(null);
+  const [dataDateDraft, setDataDateDraft] = useState<DataDateDraft | null>(null);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
-  const [conflict, setConflict] = useState(false);
-  const [dataDate, setDataDate] = useState(job.dataDate ?? "");
-  const [dataDateBaseVersion, setDataDateBaseVersion] = useState<number | null>(
-    null,
-  );
-  const scheduleBaseRef = useRef<{ start: string; calendar: WorkingCalendar } | null>(null);
-  const dataDateBaseRef = useRef<{ value: string } | null>(null);
-  useEffect(() => {
-    if (baseVersion === null) {
-      setStart(job.scheduleStart ?? "");
-      setCalendar(job.calendar ?? DEFAULT_CALENDAR);
-    } else if (hierarchy.jobVersion !== baseVersion) {
-      const base = scheduleBaseRef.current;
-      if (
-        base !== null &&
-        base.start === (job.scheduleStart ?? "") &&
-        calendarsEqual(base.calendar, job.calendar ?? DEFAULT_CALENDAR)
-      ) {
-        setBaseVersion(hierarchy.jobVersion);
-      } else {
-        setConflict(true);
-      }
-    }
-    if (dataDateBaseVersion === null) {
-      setDataDate(job.dataDate ?? "");
-    } else if (hierarchy.jobVersion !== dataDateBaseVersion) {
-      const base = dataDateBaseRef.current;
-      if (base !== null && base.value === (job.dataDate ?? "")) {
-        setDataDateBaseVersion(hierarchy.jobVersion);
-      } else {
-        setConflict(true);
-      }
-    }
-  }, [
-    baseVersion,
-    dataDateBaseVersion,
-    hierarchy.jobVersion,
-    job.calendar,
-    job.dataDate,
-    job.scheduleStart,
-  ]);
+  const [saveConflict, setSaveConflict] = useState(false);
   if (!client.updateSchedule) return null;
+  const start = scheduleDraft?.start ?? persistedStart;
+  const calendar = scheduleDraft?.calendar ?? persistedCalendar;
+  const dataDate = dataDateDraft?.value ?? persistedDataDate;
+  const scheduleBasis = scheduleDraft?.basis ?? { start: persistedStart, calendar: persistedCalendar };
+  const dataDateBasis = dataDateDraft?.basis ?? persistedDataDate;
+  const conflict =
+    saveConflict ||
+    scheduleBasis.start !== persistedStart ||
+    !calendarsEqual(scheduleBasis.calendar, persistedCalendar) ||
+    dataDateBasis !== persistedDataDate;
+  const editSchedule = (change: (draft: ScheduleInputs) => Partial<ScheduleInputs>) =>
+    setScheduleDraft((current) => {
+      const draft = current ?? {
+        basis: { start: persistedStart, calendar: persistedCalendar },
+        start: persistedStart,
+        calendar: persistedCalendar,
+      };
+      return { ...draft, ...change(draft) };
+    });
   async function saveDataDate(value: string | null) {
     if (!client.updateJobDataDate || saving) return;
     setSaving(true);
@@ -1328,50 +1329,40 @@ function ScheduleSettings({
       await client.updateJobDataDate({
         jobId: job.id,
         dataDate: value,
-        expectedJobVersion: dataDateBaseVersion ?? hierarchy.jobVersion,
+        expectedJobVersion: hierarchy.jobVersion,
+        expectedDataDate: dataDateBasis || null,
       });
       const snapshot = await loadJobSnapshot(client, job.id);
       onJobChange(snapshot.job);
       onHierarchyChange(snapshot.hierarchy);
-      setDataDateBaseVersion(null);
-      setBaseVersion((current) => (current === null ? null : snapshot.hierarchy.jobVersion));
-      setConflict(false);
+      setDataDateDraft(null);
+      setSaveConflict(false);
       setMessage("Data date saved.");
     } catch (reason: unknown) {
-      if (isVersionConflict(reason)) setConflict(true);
+      if (isVersionConflict(reason)) setSaveConflict(true);
       setMessage(errorMessage(reason));
     } finally {
       setSaving(false);
     }
   }
-  const markDirty = () =>
-    setBaseVersion((current) => {
-      if (current === null) {
-        scheduleBaseRef.current = {
-          start: job.scheduleStart ?? "",
-          calendar: job.calendar ?? DEFAULT_CALENDAR,
-        };
-      }
-      return current ?? hierarchy.jobVersion;
-    });
   const refresh = async () => {
     setSaving(true);
     setMessage(null);
     try {
       const snapshot = await loadJobSnapshot(client, job.id);
-      const refreshedHierarchy = snapshot.hierarchy;
       onJobChange(snapshot.job);
-      onHierarchyChange(refreshedHierarchy);
-      setBaseVersion(refreshedHierarchy.jobVersion);
-      scheduleBaseRef.current = {
-        start: snapshot.job.scheduleStart ?? "",
-        calendar: snapshot.job.calendar ?? DEFAULT_CALENDAR,
-      };
-      if (dataDateBaseVersion !== null) {
-        setDataDateBaseVersion(refreshedHierarchy.jobVersion);
-        dataDateBaseRef.current = { value: snapshot.job.dataDate ?? "" };
-      }
-      setConflict(false);
+      onHierarchyChange(snapshot.hierarchy);
+      setScheduleDraft((current) =>
+        current && {
+          ...current,
+          basis: {
+            start: snapshot.job.scheduleStart ?? "",
+            calendar: snapshot.job.calendar ?? DEFAULT_CALENDAR,
+          },
+        },
+      );
+      setDataDateDraft((current) => current && { ...current, basis: snapshot.job.dataDate ?? "" });
+      setSaveConflict(false);
     } catch (reason: unknown) {
       setMessage(errorMessage(reason));
     } finally {
@@ -1388,21 +1379,21 @@ function ScheduleSettings({
         void client.updateSchedule!({
           jobId: job.id,
           scheduleStart: start || null,
-          calendar: {
-            workingWeekdays: [...calendar.workingWeekdays],
-            workdayStartMinute: calendar.workdayStartMinute,
-            workdayDurationMinutes: calendar.workdayDurationMinutes,
+          calendar: weeklyCalendar(calendar),
+          expectedJobVersion: hierarchy.jobVersion,
+          expectedScheduleInputs: {
+            scheduleStart: scheduleBasis.start || null,
+            calendar: weeklyCalendar(scheduleBasis.calendar),
           },
-          expectedJobVersion: baseVersion ?? hierarchy.jobVersion,
         })
           .then((updatedJob) => {
             onJobChange(updatedJob);
-            setBaseVersion(null);
-            setConflict(false);
+            setScheduleDraft(null);
+            setSaveConflict(false);
             setMessage("Schedule settings saved.");
           })
           .catch((reason: unknown) => {
-            if (isVersionConflict(reason)) setConflict(true);
+            if (isVersionConflict(reason)) setSaveConflict(true);
             setMessage(errorMessage(reason));
           })
           .finally(() => setSaving(false));
@@ -1415,8 +1406,8 @@ function ScheduleSettings({
           type="date"
           value={start}
           onChange={(event) => {
-            setStart(event.target.value);
-            markDirty();
+            const value = event.target.value;
+            editSchedule(() => ({ start: value }));
           }}
         />
       </label>
@@ -1430,13 +1421,11 @@ function ScheduleSettings({
               value={dataDate}
               disabled={saving}
               onChange={(event) => {
-                setDataDate(event.target.value);
-                setDataDateBaseVersion((current) => {
-                  if (current === null) {
-                    dataDateBaseRef.current = { value: job.dataDate ?? "" };
-                  }
-                  return current ?? hierarchy.jobVersion;
-                });
+                const value = event.target.value;
+                setDataDateDraft((current) => ({
+                  basis: current?.basis ?? persistedDataDate,
+                  value,
+                }));
               }}
             />
           </label>
@@ -1464,12 +1453,14 @@ function ScheduleSettings({
               type="checkbox"
               checked={calendar.workingWeekdays.includes(value)}
               onChange={(event) => {
-                markDirty();
-                setCalendar((current) => ({
-                  ...current,
-                  workingWeekdays: event.target.checked
-                    ? [...current.workingWeekdays, value]
-                    : current.workingWeekdays.filter((day) => day !== value),
+                const checked = event.target.checked;
+                editSchedule((draft) => ({
+                  calendar: {
+                    ...draft.calendar,
+                    workingWeekdays: checked
+                      ? [...draft.calendar.workingWeekdays, value]
+                      : draft.calendar.workingWeekdays.filter((day) => day !== value),
+                  },
                 }));
               }}
             />

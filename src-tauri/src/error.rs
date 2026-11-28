@@ -31,6 +31,16 @@ pub enum ApplicationError {
     )]
     ReadOnly,
 
+    #[error(
+        "{resource} {id} changed: {} no longer match the values you read",
+        .inputs.join(", ")
+    )]
+    InputsConflict {
+        resource: &'static str,
+        id: String,
+        inputs: Vec<&'static str>,
+    },
+
     #[error("command {command_id} was already applied")]
     DuplicateCommand { command_id: String },
 
@@ -71,7 +81,7 @@ impl ApplicationError {
             Self::InvalidInput { .. } => "invalid_input",
             Self::NotFound { .. } => "not_found",
             Self::ValidationFailed { .. } => "validation_failed",
-            Self::VersionConflict { .. } => "version_conflict",
+            Self::VersionConflict { .. } | Self::InputsConflict { .. } => "version_conflict",
             Self::ReadOnly => "read_only",
             Self::DuplicateCommand { .. } => "duplicate_command",
             Self::SourceIdentityConflict => "source_identity_conflict",

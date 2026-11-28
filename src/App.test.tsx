@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { App } from "./App";
 import type { JobClient } from "./api/jobs";
-import type { TaskMutation, UpdateTaskConstraintRequest, WorkingCalendar } from "./types/jobs";
+import type { Job, TaskMutation, UpdateScheduleRequest, UpdateTaskConstraintRequest, WorkingCalendar } from "./types/jobs";
 
 describe("job workspace", () => {
   beforeEach(() => {
@@ -1175,7 +1175,7 @@ describe("job workspace", () => {
     expect(await screen.findByText("calendar_exception_out_of_range")).toBeVisible();
   });
 
-  it("rebases a dirty schedule-start draft when a calendar exception is added, without a conflict", async () => {
+  it("keeps a dirty schedule-start draft without a conflict when a calendar exception is added", async () => {
     const user = userEvent.setup();
     let exceptions: string[] = [];
     let version = 3;
@@ -1240,13 +1240,13 @@ describe("job workspace", () => {
       expect(client.updateSchedule).toHaveBeenCalledWith(
         expect.objectContaining({
           scheduleStart: "2026-08-17",
-          expectedJobVersion: 4,
+          expectedScheduleInputs: { scheduleStart: null, calendar: defaultCalendar() },
         }),
       ),
     );
   });
 
-  it("rebases a dirty data-date draft when a calendar exception is added, without a conflict", async () => {
+  it("keeps a dirty data-date draft without a conflict when a calendar exception is added", async () => {
     const user = userEvent.setup();
     let exceptions: string[] = [];
     let version = 3;
@@ -1310,7 +1310,7 @@ describe("job workspace", () => {
       expect(client.updateJobDataDate).toHaveBeenCalledWith(
         expect.objectContaining({
           dataDate: "2026-08-18",
-          expectedJobVersion: 4,
+          expectedDataDate: null,
         }),
       ),
     );
@@ -1585,12 +1585,12 @@ describe("job workspace", () => {
     await user.type(screen.getByLabelText(`Data date for ${baseJob.name}`), "2026-08-18");
     await user.click(screen.getByRole("button", { name: "Save data date" }));
     await waitFor(() => expect(updateJobDataDate).toHaveBeenLastCalledWith({
-      jobId: baseJob.id, dataDate: "2026-08-18", expectedJobVersion: 2,
+      jobId: baseJob.id, dataDate: "2026-08-18", expectedJobVersion: 2, expectedDataDate: null,
     }));
 
     await user.click(await screen.findByRole("button", { name: "Clear data date" }));
     await waitFor(() => expect(updateJobDataDate).toHaveBeenLastCalledWith({
-      jobId: baseJob.id, dataDate: null, expectedJobVersion: 3,
+      jobId: baseJob.id, dataDate: null, expectedJobVersion: 3, expectedDataDate: "2026-08-18",
     }));
   });
 
@@ -1621,7 +1621,7 @@ describe("job workspace", () => {
     expect(updateTaskProgress).not.toHaveBeenCalled();
   });
 
-  it("re-baselines a data-date draft after a refresh so the retried save succeeds", async () => {
+  it("keeps a data-date draft through a refresh so the retried save succeeds", async () => {
     const user = userEvent.setup();
     const baseJob = { ...fixtureJob(), version: 2, scheduleStart: "2026-08-17", calendar: defaultCalendar() };
     const leaf = {
@@ -1672,7 +1672,7 @@ describe("job workspace", () => {
 
     await user.click(screen.getByRole("button", { name: "Save data date" }));
     await waitFor(() => expect(updateJobDataDate).toHaveBeenLastCalledWith({
-      jobId: baseJob.id, dataDate: "2026-08-18", expectedJobVersion: 3,
+      jobId: baseJob.id, dataDate: "2026-08-18", expectedJobVersion: 3, expectedDataDate: null,
     }));
 
     (screen.getByText("Schedule setup").closest("details") as HTMLDetailsElement).open = true;
@@ -1843,13 +1843,130 @@ describe("job workspace", () => {
     await user.click(screen.getByRole("button", { name: "Save data date" }));
     await waitFor(() =>
       expect(updateJobDataDate).toHaveBeenLastCalledWith({
-        jobId: baseJob.id, dataDate: "2026-08-18", expectedJobVersion: 3,
+        jobId: baseJob.id, dataDate: "2026-08-18", expectedJobVersion: 3, expectedDataDate: null,
       }),
     );
     (screen.getByText("Schedule setup").closest("details") as HTMLDetailsElement).open = true;
     expect(await screen.findByText("Data date saved.")).toBeVisible();
   });
+
+  it("saves a schedule draft over a baseline create and switch made after the draft began", async () => {
+    const user = userEvent.setup();
+    const { client, persisted, updateSchedule } = scheduleInputsServer();
+
+    render(<App client={client} />);
+    await user.click(await screen.findByRole("button", { name: `Open schedule for ${persisted.job.name}` }));
+    const startField = screen.getByLabelText(`Schedule start for ${persisted.job.name}`);
+    await user.clear(startField);
+    await user.type(startField, "2026-08-24");
+
+    await user.type(screen.getByLabelText(`New baseline name for ${persisted.job.name}`), "Plan");
+    await user.click(screen.getByRole("button", { name: "Create baseline" }));
+    expect(await screen.findByText(/Baseline .* created/)).toBeInTheDocument();
+    await user.type(screen.getByLabelText(`New baseline name for ${persisted.job.name}`), "Revised");
+    await user.click(screen.getByRole("button", { name: "Create baseline" }));
+    const switchBack = await screen.findByRole("button", { name: 'Set "Plan" as comparison default' });
+    await waitFor(() => expect(switchBack).toBeEnabled());
+    await user.click(switchBack);
+    expect(await screen.findByText("Comparison baseline updated.")).toBeInTheDocument();
+    expect(persisted.job.version).toBe(5);
+    expect(screen.queryByText(/Schedule inputs changed elsewhere/)).not.toBeInTheDocument();
+    expect(startField).toHaveValue("2026-08-24");
+
+    await user.click(screen.getByRole("button", { name: "Save schedule settings" }));
+    expect(await screen.findByText("Schedule settings saved.")).toBeInTheDocument();
+    expect(updateSchedule).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        scheduleStart: "2026-08-24",
+        expectedScheduleInputs: { scheduleStart: "2026-08-17", calendar: defaultCalendar() },
+      }),
+    );
+    expect(persisted.job.scheduleStart).toBe("2026-08-24");
+  });
+
+  it("raises the conflict banner when another writer changes the schedule start under a draft", async () => {
+    const user = userEvent.setup();
+    const { client, persisted, updateSchedule } = scheduleInputsServer();
+
+    render(<App client={client} />);
+    await user.click(await screen.findByRole("button", { name: `Open schedule for ${persisted.job.name}` }));
+    const startField = screen.getByLabelText(`Schedule start for ${persisted.job.name}`);
+    await user.clear(startField);
+    await user.type(startField, "2026-08-24");
+
+    persisted.job = { ...persisted.job, version: persisted.job.version + 1, scheduleStart: "2026-08-31" };
+    await user.click(screen.getByRole("button", { name: "Save schedule settings" }));
+
+    expect(await screen.findByText(/Schedule inputs changed elsewhere/)).toBeInTheDocument();
+    expect(updateSchedule).toHaveBeenCalledTimes(1);
+    expect(persisted.job.scheduleStart).toBe("2026-08-31");
+    expect(startField).toHaveValue("2026-08-24");
+
+    await user.click(screen.getByRole("button", { name: "Refresh schedule" }));
+    await waitFor(() =>
+      expect(screen.queryByText(/Schedule inputs changed elsewhere/)).not.toBeInTheDocument(),
+    );
+    expect(startField).toHaveValue("2026-08-24");
+    await user.click(screen.getByRole("button", { name: "Save schedule settings" }));
+    expect(await screen.findByText("Schedule settings saved.")).toBeInTheDocument();
+    expect(persisted.job.scheduleStart).toBe("2026-08-24");
+  });
 });
+
+function scheduleInputsServer() {
+  const baseJob = { ...fixtureJob(), version: 2, scheduleStart: "2026-08-17", calendar: defaultCalendar() };
+  const leaf = { ...fixtureTask(baseJob, "leaf", null, "Excavate", 0, 1), durationMinutes: 480 };
+  const persisted: { job: Job; baselines: import("./types/jobs").Baseline[] } = { job: baseJob, baselines: [] };
+  const bump = (change: Partial<Job> = {}) => {
+    persisted.job = { ...persisted.job, ...change, version: persisted.job.version + 1 };
+    return persisted.job;
+  };
+  const updateSchedule = vi.fn().mockImplementation((request: UpdateScheduleRequest) => {
+    const expected = request.expectedScheduleInputs;
+    if (
+      !expected ||
+      expected.scheduleStart !== persisted.job.scheduleStart ||
+      expected.calendar.workingWeekdays.join() !== persisted.job.calendar!.workingWeekdays.join()
+    ) {
+      return Promise.reject({ kind: "version_conflict", message: "job changed: scheduleStart no longer match the values you read" });
+    }
+    return Promise.resolve(bump({ scheduleStart: request.scheduleStart, calendar: request.calendar }));
+  });
+  const client: JobClient = {
+    listJobs: vi.fn().mockImplementation(() => Promise.resolve([persisted.job])),
+    createJob: vi.fn(),
+    listTasks: vi.fn().mockImplementation(() =>
+      Promise.resolve({ jobId: baseJob.id, jobVersion: persisted.job.version, tasks: [leaf], dependencies: [] }),
+    ),
+    createTask: vi.fn(), updateTask: vi.fn(), reorderTask: vi.fn(),
+    updateSchedule,
+    listBaselines: vi.fn().mockImplementation(() => Promise.resolve(persisted.baselines)),
+    createBaseline: vi.fn().mockImplementation((request: { name: string }) => {
+      const baseline = {
+        id: `baseline-${persisted.baselines.length + 1}`,
+        jobId: baseJob.id,
+        name: request.name,
+        createdAt: "2026-08-18T12:00:00.000Z",
+        isComparisonDefault: false,
+      };
+      persisted.baselines = [
+        ...persisted.baselines.map((existing) => ({ ...existing, isComparisonDefault: false })),
+        { ...baseline, isComparisonDefault: true },
+      ];
+      bump();
+      return Promise.resolve(baseline);
+    }),
+    setBaselineComparisonDefault: vi.fn().mockImplementation((request: { baselineId: string }) => {
+      persisted.baselines = persisted.baselines.map((existing) => ({
+        ...existing,
+        isComparisonDefault: existing.id === request.baselineId,
+      }));
+      bump();
+      return Promise.resolve(undefined);
+    }),
+  };
+  return { client, persisted, updateSchedule };
+}
 
 function defaultCalendar(): WorkingCalendar {
   return {

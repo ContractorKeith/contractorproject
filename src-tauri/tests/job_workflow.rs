@@ -98,6 +98,7 @@ fn task_constraints_are_versioned_audited_atomic_and_persisted() {
                 schedule_start: Some("2026-08-17".into()),
                 calendar: working_calendar(),
                 expected_job_version: job.version,
+                expected_schedule_inputs: None,
             },
         )
         .expect("schedule");
@@ -566,6 +567,7 @@ fn persisted_schedule_inputs_validate_atomically_and_survive_restart() {
                     exceptions: Vec::new(),
                 },
                 expected_job_version: 3,
+                expected_schedule_inputs: None,
             },
         )
         .expect_err("invalid calendar");
@@ -578,6 +580,7 @@ fn persisted_schedule_inputs_validate_atomically_and_survive_restart() {
                 schedule_start: Some("not-a-date".into()),
                 calendar: working_calendar(),
                 expected_job_version: 3,
+                expected_schedule_inputs: None,
             },
         )
         .expect_err("invalid date");
@@ -595,6 +598,7 @@ fn persisted_schedule_inputs_validate_atomically_and_survive_restart() {
                     exceptions: Vec::new(),
                 },
                 expected_job_version: 3,
+                expected_schedule_inputs: None,
             },
         )
         .expect_err("invalid work interval");
@@ -676,6 +680,7 @@ fn persisted_schedule_inputs_validate_atomically_and_survive_restart() {
                 schedule_start: Some("2026-08-17".into()),
                 calendar: working_calendar(),
                 expected_job_version: 6,
+                expected_schedule_inputs: None,
             },
         )
         .expect("schedule");
@@ -688,6 +693,7 @@ fn persisted_schedule_inputs_validate_atomically_and_survive_restart() {
                 schedule_start: Some("2026-08-18".into()),
                 calendar: working_calendar(),
                 expected_job_version: schedule.version,
+                expected_schedule_inputs: None,
             },
         )
         .expect("second schedule update");
@@ -699,6 +705,7 @@ fn persisted_schedule_inputs_validate_atomically_and_survive_restart() {
                 schedule_start: Some("2026-08-19".into()),
                 calendar: working_calendar(),
                 expected_job_version: schedule.version,
+                expected_schedule_inputs: None,
             },
         )
         .expect_err("duplicate command ID");
@@ -811,6 +818,7 @@ fn get_schedule_rebuilds_the_same_gantt_projection_after_reopen() {
                 schedule_start: Some("2026-08-17".into()),
                 calendar: working_calendar(),
                 expected_job_version: 6,
+                expected_schedule_inputs: None,
             },
         )
         .expect("schedule settings");
@@ -2337,6 +2345,7 @@ fn archive_and_restore_are_atomic_recoverable_and_preserve_schedule_inputs() {
                 schedule_start: Some("2026-08-17".into()),
                 calendar: working_calendar(),
                 expected_job_version: milestone.job_version,
+                expected_schedule_inputs: None,
             },
         )
         .expect("schedule");
@@ -2726,6 +2735,7 @@ fn archived_jobs_reject_every_normal_mutation_without_drift() {
                     schedule_start: Some("2026-08-17".into()),
                     calendar: working_calendar(),
                     expected_job_version: archived.version,
+                    expected_schedule_inputs: None,
                 },
             )
             .map(|_| ()),
@@ -2926,6 +2936,7 @@ fn audit_failure_rolls_back_every_schedule_input_mutation() {
                     schedule_start: Some("2026-08-17".into()),
                     calendar: working_calendar(),
                     expected_job_version: job_version,
+                    expected_schedule_inputs: None,
                 },
             )
             .map(|_| ()),
@@ -3093,6 +3104,7 @@ fn online_backup_preserves_a_consistent_populated_wal_snapshot_without_audit_wri
                 schedule_start: Some("2026-08-17".into()),
                 calendar: working_calendar(),
                 expected_job_version: linked.job_version,
+                expected_schedule_inputs: None,
             },
         )
         .expect("schedule job");
@@ -3103,6 +3115,7 @@ fn online_backup_preserves_a_consistent_populated_wal_snapshot_without_audit_wri
                 job_id: job.id.clone(),
                 data_date: Some("2026-08-18".into()),
                 expected_job_version: scheduled.version,
+                expected_data_date: None,
             },
         )
         .expect("set data date");
@@ -3504,6 +3517,7 @@ fn restore_verification_activates_only_a_verified_backup_point_in_fresh_app_data
                 schedule_start: Some("2026-08-17".into()),
                 calendar: working_calendar(),
                 expected_job_version: dependency.job_version,
+                expected_schedule_inputs: None,
             },
         )
         .expect("schedule job");
@@ -3514,6 +3528,7 @@ fn restore_verification_activates_only_a_verified_backup_point_in_fresh_app_data
                 job_id: job.id.clone(),
                 data_date: Some("2026-08-18".into()),
                 expected_job_version: scheduled.version,
+                expected_data_date: None,
             },
         )
         .expect("set data date");

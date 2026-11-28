@@ -60,6 +60,11 @@ enum CommandErrorDetails {
         expected_version: i64,
         current_version: i64,
     },
+    InputsConflict {
+        resource: &'static str,
+        record_id: String,
+        conflicting_inputs: Vec<&'static str>,
+    },
     DuplicateCommand {
         command_id: String,
     },
@@ -89,6 +94,15 @@ impl From<ApplicationError> for CommandError {
                 record_id: id.clone(),
                 expected_version: *expected,
                 current_version: *current,
+            },
+            ApplicationError::InputsConflict {
+                resource,
+                id,
+                inputs,
+            } => CommandErrorDetails::InputsConflict {
+                resource,
+                record_id: id.clone(),
+                conflicting_inputs: inputs.clone(),
             },
             ApplicationError::DuplicateCommand { command_id } => {
                 CommandErrorDetails::DuplicateCommand {

@@ -57,6 +57,7 @@ fn seed_scheduled_leaf(path: &std::path::Path) -> (ApplicationService, String, S
                 schedule_start: Some("2026-08-17".into()),
                 calendar: working_calendar(),
                 expected_job_version: job.version,
+                expected_schedule_inputs: None,
             },
         )
         .expect("schedule");
@@ -619,6 +620,7 @@ fn baseline_snapshot_matches_the_gantt_projection_for_a_rich_schedule() {
                 schedule_start: Some("2026-08-17".into()),
                 calendar: working_calendar(),
                 expected_job_version: job.version,
+                expected_schedule_inputs: None,
             },
         )
         .expect("schedule");
@@ -714,6 +716,7 @@ fn baseline_snapshot_matches_the_gantt_projection_for_a_rich_schedule() {
                 job_id: job.id.clone(),
                 data_date: Some("2026-08-18".into()),
                 expected_job_version: constrained_c.job_version,
+                expected_data_date: None,
             },
         )
         .expect("data date");
@@ -1046,6 +1049,7 @@ fn changing_a_dependency_type_leaves_baselines_intact_and_variance_computing() {
                 schedule_start: Some("2026-08-17".into()),
                 calendar: working_calendar(),
                 expected_job_version: job.version,
+                expected_schedule_inputs: None,
             },
         )
         .expect("schedule");

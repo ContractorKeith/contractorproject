@@ -287,6 +287,13 @@ static TOOLS: &[ToolSpec] = &[
                  workdayDurationMinutes: 480 } — minutes after midnight and per day",
             ),
             EXPECTED_JOB_VERSION,
+            opt(
+                "expectedScheduleInputs",
+                "object",
+                "{ scheduleStart, calendar } as you last read them; when given, only a change \
+                 to these inputs returns version_conflict (with conflictingInputs), not a \
+                 newer job version",
+            ),
         ],
     },
     ToolSpec {
@@ -340,6 +347,12 @@ static TOOLS: &[ToolSpec] = &[
                 "ISO date YYYY-MM-DD, or null to clear",
             ),
             EXPECTED_JOB_VERSION,
+            opt(
+                "expectedDataDate",
+                "string|null",
+                "The data date as you last read it; when given, only a change to the data \
+                 date returns version_conflict, not a newer job version",
+            ),
         ],
     },
     ToolSpec {

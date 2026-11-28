@@ -17,3 +17,4 @@
 | [0013](0013-react-workspace-and-gantt-ui.md) | React workspace state, focus, and Gantt rendering rules | Draft rebasing, reload-after-command, treegrid focus, and layout and shading rules. |
 | [0014](0014-test-fixtures-and-browser-harness.md) | Test fixtures and browser-test harness | Why the fit and budget tests measure what they measure. |
 | [0015](0015-ci-and-build-choices.md) | CI cost, docs sync, and local build signing | Linux-only quality run, on-demand native verification, docs rebuild trigger, and staged signing. |
+| [0016](0016-schedule-input-conflicts.md) | Schedule-input conflicts | Schedule-settings saves conflict on the inputs they change, not on the whole-job version. |
