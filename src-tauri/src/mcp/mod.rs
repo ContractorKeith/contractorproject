@@ -13,11 +13,10 @@ use serde_json::{json, Value};
 use crate::application::{ApplicationService, JobStatus};
 use crate::error::ApplicationError;
 use crate::storage::LATEST_SCHEMA_VERSION;
+use crate::{APP_IDENTIFIER, DATABASE_FILE_NAME};
 
 use catalog::Access;
 
-pub const APP_IDENTIFIER: &str = "com.contractorkeith.contractorproject";
-pub const DATABASE_FILE_NAME: &str = "contractorproject.sqlite3";
 pub const DEFAULT_CLIENT_NAME: &str = "mcp";
 pub const DATA_NOTICE: &str = "This tool exposes job data: job and task names, schedules, \
                                progress, and baselines. Read-write mode can change jobs.";
@@ -492,6 +491,12 @@ mod tests {
         let options = serve_options(&["--read-only", "--client-name", "claude"]);
         assert_eq!(options.mode, Mode::ReadOnly);
         assert_eq!(options.client_name, "claude");
+    }
+
+    #[test]
+    fn the_default_database_lives_under_the_compiled_app_identifier() {
+        let path = app_data_dir().expect("app data dir");
+        assert!(path.ends_with(APP_IDENTIFIER), "{}", path.display());
     }
 
     #[test]

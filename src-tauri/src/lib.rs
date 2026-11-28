@@ -10,6 +10,13 @@ pub mod scheduling;
 mod storage;
 mod work_breakdown;
 
+pub const DATABASE_FILE_NAME: &str = "contractorproject.sqlite3";
+pub const APP_IDENTIFIER: &str = env!("CONTRACTORPROJECT_APP_IDENTIFIER");
+
+#[cfg(test)]
+#[path = "../app_identifier.rs"]
+mod app_identifier;
+
 use application::{
     AddDependencyRequest, ApplicationError, ApplicationService, ArchiveJobRequest, BackupResult,
     Baseline, CalendarExceptionRequest, CommandActor, CommandContext, CreateBackupRequest,
@@ -245,7 +252,7 @@ async fn save_schedule_export(
     tauri::async_runtime::spawn_blocking(move || {
         schedule_export::write_new_export(
             &destination,
-            &app_data.join("contractorproject.sqlite3"),
+            &app_data.join(DATABASE_FILE_NAME),
             request_kind,
             &filename,
             content.as_bytes(),
@@ -434,7 +441,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let app_data = app.path().app_data_dir()?;
-            let service = ApplicationService::open(app_data.join("contractorproject.sqlite3"))?;
+            let service = ApplicationService::open(app_data.join(DATABASE_FILE_NAME))?;
             app.manage(service);
             Ok(())
         })
@@ -489,6 +496,39 @@ mod tests {
                 "code": "task_parent_cycle",
                 "field": "newParentTaskId"
             })
+        );
+    }
+
+    #[test]
+    fn read_only_command_error_has_its_own_kind_and_no_details() {
+        assert_eq!(
+            serde_json::to_value(CommandError::from(ApplicationError::ReadOnly))
+                .expect("serialize command error"),
+            json!({
+                "kind": "read_only",
+                "message": "this helper was started with --read-only; restart it without that flag to change jobs"
+            })
+        );
+    }
+
+    #[test]
+    fn the_app_identifier_follows_the_tauri_config_overlay() {
+        let base = include_str!("../tauri.conf.json");
+        let resolve = |overlay: Option<&str>| {
+            super::app_identifier::resolve_app_identifier(base, overlay).expect("identifier")
+        };
+        assert_eq!(resolve(None), "com.contractorkeith.contractorproject");
+        assert_eq!(
+            resolve(Some(r#"{ "bundle": { "externalBin": [] } }"#)),
+            "com.contractorkeith.contractorproject"
+        );
+        assert_eq!(
+            resolve(Some(include_str!("../tauri.pilot.conf.json"))),
+            "com.contractorkeith.contractorproject.pilot"
+        );
+        assert_eq!(
+            resolve(Some(include_str!("../tauri.verification.conf.json"))),
+            "com.contractorkeith.contractorproject.gantt-verification"
         );
     }
 

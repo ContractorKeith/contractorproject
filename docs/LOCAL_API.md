@@ -17,7 +17,9 @@ contractorproject-mcp [--read-only] [--db <path>] [--client-name <name>]
   `--read-only` lists the read tools only; calling a write tool then returns
   `read_only`. `--read-write` is still accepted for older client configs.
 - **Database.** `--db` wins, then `CONTRACTORPROJECT_APP_DATA_DIR`, then the app's
-  own `contractorproject.sqlite3` in the platform app-data directory. The helper
+  own `contractorproject.sqlite3` in the platform app-data directory, named by the
+  bundle identifier the helper was built with (`tauri.conf.json`, overridden by
+  `TAURI_CONFIG`; the Pilot build bakes in the Pilot identifier). The helper
   never creates a database: a missing path, a directory, or a foreign SQLite file
   is refused after a read-only probe and left untouched.
 - **Migration.** Read-write may migrate (storage writes its pre-migration backup)
