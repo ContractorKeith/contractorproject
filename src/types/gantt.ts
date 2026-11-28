@@ -122,3 +122,19 @@ export interface GanttReadModel {
   calendar: GanttCalendar;
   rows: GanttRow[];
 }
+
+export class UnsupportedGanttReadModelError extends Error {
+  readonly code = "unsupported_read_model_version";
+
+  constructor(readonly receivedVersion: unknown) {
+    super(`This schedule uses read model v${String(receivedVersion)}; this app reads v${GANTT_READ_MODEL_VERSION}. Rebuild so the app and its schedule core match.`);
+    this.name = "UnsupportedGanttReadModelError";
+  }
+}
+
+export function acceptGanttReadModel(payload: unknown): GanttReadModel {
+  const receivedVersion =
+    payload && typeof payload === "object" && "contractVersion" in payload ? payload.contractVersion : undefined;
+  if (receivedVersion !== GANTT_READ_MODEL_VERSION) throw new UnsupportedGanttReadModelError(receivedVersion);
+  return payload as GanttReadModel;
+}
