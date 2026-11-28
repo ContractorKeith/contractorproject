@@ -954,7 +954,6 @@ fn persisted_dependency_validation_rejects_invalid_graph_changes_atomically() {
             "validation_failed",
         ),
         (
-            // Negative lag is legal now; an unknown type code is the rejection.
             AddDependencyRequest {
                 job_id: job.id.clone(),
                 predecessor_task_id: tasks[0].id.clone(),
@@ -3592,8 +3591,6 @@ fn restore_verification_activates_only_a_verified_backup_point_in_fresh_app_data
         .expect("create verified backup");
     let backup_snapshot = canonical_snapshot(&backup_path);
 
-    // This mutation occurs after backup creation and must not appear in the
-    // restored target.
     service
         .create_job(
             command_context(),
@@ -4122,7 +4119,6 @@ fn typed_dependencies_persist_and_remove_by_type_across_restart() {
         .expect("second duration");
     let mut job_version = second_task.job_version;
 
-    // A typed SS link with negative lag persists exactly as entered.
     let linked = service
         .add_dependency(
             command_context(),
@@ -4144,7 +4140,6 @@ fn typed_dependencies_persist_and_remove_by_type_across_restart() {
     );
     assert_eq!(linked.dependencies[0].lag_minutes, -60);
 
-    // The same pair with a different type is legal.
     let dual = service
         .add_dependency(
             command_context(),
@@ -4161,7 +4156,6 @@ fn typed_dependencies_persist_and_remove_by_type_across_restart() {
     job_version = dual.job_version;
     assert_eq!(dual.dependencies.len(), 2);
 
-    // An exact repeat of an existing typed link is rejected atomically.
     let before = service.list_tasks(&job.id).expect("before duplicate");
     let audit_before = command_log_count(&path);
     let duplicate = service
@@ -4178,7 +4172,6 @@ fn typed_dependencies_persist_and_remove_by_type_across_restart() {
         )
         .expect_err("duplicate typed link");
     assert_eq!(duplicate.kind(), "validation_failed");
-    // An unknown type code is rejected before any mutation.
     let bad_type = service
         .add_dependency(
             command_context(),
@@ -4196,7 +4189,6 @@ fn typed_dependencies_persist_and_remove_by_type_across_restart() {
     assert_eq!(service.list_tasks(&job.id).expect("unchanged"), before);
     assert_eq!(command_log_count(&path), audit_before);
 
-    // Reopen: both typed links survive the restart.
     drop(service);
     let reopened = ApplicationService::open(&path).expect("reopen");
     let hierarchy = reopened.list_tasks(&job.id).expect("links");
@@ -4209,7 +4201,6 @@ fn typed_dependencies_persist_and_remove_by_type_across_restart() {
     assert!(types.contains(&DependencyType::StartStart));
     assert!(types.contains(&DependencyType::FinishStart));
 
-    // Removing identifies the row by type, leaving the other link intact.
     let removed = reopened
         .remove_dependency(
             command_context(),
@@ -4231,7 +4222,6 @@ fn typed_dependencies_persist_and_remove_by_type_across_restart() {
 
 #[test]
 fn migration_v8_rebuilds_dependencies_on_fresh_and_existing_v7_database() {
-    // A fresh database opens at v8 with the typed dependency column.
     let fresh = tempfile::tempdir().expect("temp");
     let fresh_path = fresh.path().join("contractorproject.sqlite3");
     let _service = ApplicationService::open(&fresh_path).expect("open fresh");
@@ -4251,7 +4241,6 @@ fn migration_v8_rebuilds_dependencies_on_fresh_and_existing_v7_database() {
         .expect("dependency_type column");
     assert_eq!(typed_column, 1);
 
-    // An existing exact-v7 database migrates its FS rows forward.
     let existing = tempfile::tempdir().expect("temp");
     let existing_path = existing.path().join("contractorproject.sqlite3");
     write_exact_v7_database_with_dependency(&existing_path);
@@ -4269,8 +4258,6 @@ fn migration_v8_rebuilds_dependencies_on_fresh_and_existing_v7_database() {
         hierarchy.dependencies[0].dependency_type,
         DependencyType::FinishStart
     );
-    // The rebuild touches only task_dependencies: the statused progress, job data
-    // date, and baseline snapshot from the v7 database all survive unchanged.
     let completed_first = hierarchy
         .tasks
         .iter()
@@ -4295,7 +4282,6 @@ fn migration_v8_rebuilds_dependencies_on_fresh_and_existing_v7_database() {
         )
         .expect("baseline rows");
     assert_eq!(baseline_rows, 2);
-    // The pre-migration-v8 backup retains the original v7 snapshot.
     let backup_path =
         existing_path.with_file_name("contractorproject.sqlite3.pre-migration-v8.bak");
     let backup_version: i64 =
@@ -4406,7 +4392,6 @@ fn verified_backup_and_clean_restore_accept_v8() {
     assert_eq!(restored_version, 10);
 }
 
-// Writes an exact-v7 database with one FS dependency for migration testing.
 fn write_exact_v7_database_with_dependency(path: &std::path::Path) {
     let connection = Connection::open(path).expect("create v7");
     connection
@@ -4439,8 +4424,6 @@ fn write_exact_v7_database_with_dependency(path: &std::path::Path) {
         .expect("write exact v7");
 }
 
-// Creates a job with two scheduled leaf tasks and returns
-// (service, job_id, predecessor_id, successor_id, expected_job_version).
 fn seed_two_leaves(path: &std::path::Path) -> (ApplicationService, String, String, String, i64) {
     let service = ApplicationService::open(path).expect("open");
     let job = service
@@ -4511,8 +4494,6 @@ fn add_dependency_request_json_defaults_missing_type_to_finish_start() {
     let path = temp.path().join("contractorproject.sqlite3");
     let (service, job_id, predecessor, successor, job_version) = seed_two_leaves(&path);
 
-    // A client that omits dependencyType (the pre-#47 payload shape) must
-    // deserialize and persist as FS end-to-end.
     let payload = format!(
         r#"{{"jobId":"{job_id}","predecessorTaskId":"{predecessor}","successorTaskId":"{successor}","lagMinutes":0,"expectedJobVersion":{job_version}}}"#
     );
@@ -4550,7 +4531,6 @@ fn add_dependency_rejects_out_of_range_lag_on_both_sides() {
             .expect_err("out-of-range lag");
         assert_eq!(error.kind(), "invalid_input");
     }
-    // The inclusive boundary is accepted.
     let linked = service
         .add_dependency(
             command_context(),

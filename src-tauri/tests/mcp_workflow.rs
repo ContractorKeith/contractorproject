@@ -1,12 +1,8 @@
-//! End-to-end tests for the contractorproject-mcp helper: real JSON-RPC lines
-//! through `Server::handle` against a temporary database the app created.
-
 use contractorproject_lib::application::ApplicationService;
 use contractorproject_lib::mcp::{Mode, Server};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
-/// A database created the way the app creates it, then closed.
 fn app_database(directory: &Path) -> PathBuf {
     let path = directory.join("contractorproject.sqlite3");
     drop(ApplicationService::open(&path).expect("create database"));
@@ -17,7 +13,6 @@ fn server(path: &Path, mode: Mode) -> Server {
     Server::open(path, mode, "test-agent", &mut Vec::new()).expect("open helper")
 }
 
-/// Call a tool and return either its structured result or the error object.
 fn call(server: &mut Server, name: &str, arguments: Value) -> Result<Value, Value> {
     let request = json!({
         "jsonrpc": "2.0", "id": 1, "method": "tools/call",
@@ -58,7 +53,6 @@ fn initialize_reports_versions_and_mode() {
         .as_str()
         .unwrap()
         .contains("read-only"));
-    // A notification gets no answer.
     assert!(helper
         .handle(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#)
         .is_none());
@@ -156,7 +150,6 @@ fn an_agent_builds_and_schedules_a_job() {
     job_version = linked["jobVersion"].as_i64().unwrap();
     assert_eq!(linked["dependencies"].as_array().unwrap().len(), 1);
 
-    // The schedule is the same read model the desktop app renders.
     let schedule = call(&mut helper, "get_schedule", json!({ "jobId": job_id })).unwrap();
     assert!(schedule.is_object(), "{schedule}");
 
@@ -191,7 +184,6 @@ fn stale_versions_and_repeated_commands_are_refused() {
     )
     .unwrap();
 
-    // The job moved to version 2; writing against version 1 is a conflict.
     let conflict = call(
         &mut helper,
         "create_task",
@@ -201,7 +193,6 @@ fn stale_versions_and_repeated_commands_are_refused() {
     assert_eq!(conflict["data"]["kind"], json!("version_conflict"));
     assert_eq!(conflict["data"]["currentVersion"], json!(2));
 
-    // Reusing an applied command ID changes nothing.
     let duplicate = call(
         &mut helper,
         "create_job",
@@ -212,7 +203,6 @@ fn stale_versions_and_repeated_commands_are_refused() {
     let listed = call(&mut helper, "list_jobs", json!({})).unwrap();
     assert_eq!(listed["totalCount"], json!(1));
 
-    // A write without a command ID is the caller's mistake.
     let missing = call(
         &mut helper,
         "create_job",
@@ -258,9 +248,6 @@ fn unknown_tools_and_methods_get_clear_errors() {
     assert_eq!(response["error"]["code"], json!(-32700));
 }
 
-/// The field scenario: "concrete got delayed from this Wednesday to next
-/// Monday — update the schedule." A start-no-earlier-than constraint on the
-/// concrete task moves it, and the dependent framing task follows.
 #[test]
 fn an_agent_pushes_a_delayed_task_and_its_successor_moves() {
     let dir = tempfile::tempdir().unwrap();
@@ -273,7 +260,6 @@ fn an_agent_pushes_a_delayed_task_and_its_successor_moves() {
     .unwrap();
     let job_id = job["id"].as_str().unwrap().to_string();
 
-    // Wednesday 2026-10-14 start, Monday–Friday, 7:00 for 8 hours.
     let mut job_version = call(
         &mut helper,
         "update_schedule",
@@ -336,7 +322,6 @@ fn an_agent_pushes_a_delayed_task_and_its_successor_moves() {
     assert_eq!(start_of(&before, &concrete), "2026-10-14");
     assert_eq!(start_of(&before, &framing), "2026-10-15");
 
-    // The delay: concrete cannot start before next Monday.
     call(
         &mut helper,
         "update_task_constraint",
