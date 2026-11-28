@@ -1,6 +1,3 @@
-//! Supported operator entry point for verifying a backup in a fresh app-data
-//! directory. It never offers in-place database replacement.
-
 use std::path::PathBuf;
 
 use serde::Serialize;

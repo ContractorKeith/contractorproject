@@ -38,10 +38,6 @@ pub struct WorkingCalendar {
     pub working_weekdays: Vec<CalendarWeekday>,
     pub workday_start_minute: u16,
     pub workday_duration_minutes: u16,
-    /// Dated non-working civil days (holidays/closures). Each is treated exactly
-    /// like a weekly non-working day by every traversal. Serialized only when
-    /// non-empty so calendars without exceptions stay byte-identical; persisted
-    /// exceptions live in the `calendar_exceptions` table, not `calendar_json`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub exceptions: Vec<NaiveDate>,
 }
@@ -51,13 +47,9 @@ pub struct WorkingCalendar {
 pub struct ScheduleTask {
     pub id: String,
     pub parent_task_id: Option<String>,
-    /// `None` identifies a summary whose schedule is derived from its children.
     pub duration_minutes: Option<i64>,
 }
 
-/// The four dependency relationship types. Serialized as the two-letter codes
-/// `FS`, `SS`, `FF`, `SF`. The declaration order is the deterministic tie-break
-/// order for edges that share a predecessor/successor pair.
 #[derive(
     Clone, Copy, Debug, Default, Deserialize, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize,
 )]
@@ -74,7 +66,6 @@ pub enum DependencyType {
 }
 
 impl DependencyType {
-    /// The canonical two-letter code used in persistence and JSON.
     pub fn as_code(self) -> &'static str {
         match self {
             Self::FinishStart => "FS",
@@ -84,7 +75,6 @@ impl DependencyType {
         }
     }
 
-    /// Parses a canonical two-letter code, returning `None` for anything else.
     pub fn from_code(code: &str) -> Option<Self> {
         match code {
             "FS" => Some(Self::FinishStart),
@@ -96,10 +86,6 @@ impl DependencyType {
     }
 }
 
-/// A typed dependency between two leaf tasks. The name is retained for
-/// compatibility; the `dependency_type` field generalizes it to all four
-/// relationship types. An omitted type deserializes as `FS`, so FS-only inputs
-/// are byte-identical to earlier slices.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FinishStartDependency {
@@ -119,7 +105,6 @@ pub struct ScheduleInput {
     pub dependencies: Vec<FinishStartDependency>,
 }
 
-/// Job-local civil-date constraints applied to one leaf task while calculating a schedule.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TaskConstraint {
@@ -128,25 +113,20 @@ pub struct TaskConstraint {
     pub finish_no_later_than: Option<NaiveDate>,
 }
 
-/// A compatibility name that makes the leaf-only constraint scope explicit.
 pub type LeafTaskConstraint = TaskConstraint;
 
-/// Reported progress for one leaf task, supplied separately from the task list.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TaskProgress {
     pub task_id: String,
-    /// Integer percent complete in `[0, 100]`.
     pub percent_complete: u8,
     pub actual_start: Option<NaiveDate>,
     pub actual_finish: Option<NaiveDate>,
 }
 
-/// A job data date and its per-leaf progress entries for a status update.
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ScheduleProgress {
-    /// Job-local civil data date. Required when any progress entry is present.
     pub data_date: Option<NaiveDate>,
     pub entries: Vec<TaskProgress>,
 }
@@ -166,16 +146,11 @@ pub struct ScheduledTask {
     pub constraint_violated: bool,
     pub milestone: bool,
     pub summary: bool,
-    /// Percent complete: leaf value, or duration-weighted rollup for summaries.
     pub percent_complete: u8,
-    /// Normalized actual start instant when the leaf has reported progress.
     pub actual_start: Option<NaiveDateTime>,
-    /// Normalized actual finish instant when the leaf is complete.
     pub actual_finish: Option<NaiveDateTime>,
 }
 
-/// One forward-pass lower bound on a leaf's remaining-work start. Every driver
-/// serializes with an internal `kind` tag and camelCase fields.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(
     tag = "kind",
@@ -183,17 +158,14 @@ pub struct ScheduledTask {
     rename_all_fields = "camelCase"
 )]
 pub enum ScheduleDriver {
-    /// The schedule-start floor (including a negative-lag pull clamped at start).
     ScheduleStart {},
-    /// The leaf's SNET, carrying the entered civil date and the applied normalized date.
     StartConstraint {
         date: NaiveDate,
         normalized_date: NaiveDate,
     },
-    /// The normalized data-date instant pushing incomplete work.
-    DataDate { date: NaiveDateTime },
-    /// One typed predecessor link. FS/SS bound the start; FF/SF bound the
-    /// remaining-work finish, converted through the successor's remaining duration.
+    DataDate {
+        date: NaiveDateTime,
+    },
     Predecessor {
         task_id: String,
         dependency_type: DependencyType,
@@ -201,8 +173,6 @@ pub enum ScheduleDriver {
     },
 }
 
-/// A run of non-working civil days between a driver's reference date and the
-/// leaf's arrival date. Endpoints are ascending; the count covers `[from, to)`.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CalendarGap {
@@ -211,7 +181,6 @@ pub struct CalendarGap {
     pub non_working_day_count: i64,
 }
 
-/// What bounded a leaf's late finish in the backward pass (one level only).
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(
     tag = "kind",
@@ -219,24 +188,18 @@ pub struct CalendarGap {
     rename_all_fields = "camelCase"
 )]
 pub enum LateFinishLimit {
-    /// The leaf's own FNLT, with entered and normalized dates.
     Deadline {
         date: NaiveDate,
         normalized_date: NaiveDate,
     },
-    /// The minimum binding successor bound as a typed link.
     Successor {
         task_id: String,
         dependency_type: DependencyType,
         lag_minutes: i64,
     },
-    /// The project-finish anchor.
     ProjectFinish {},
 }
 
-/// A deterministic, typed explanation of why one task starts and finishes when
-/// it does. It is a pure post-pass over the same forward/backward passes: it
-/// introduces no scheduling semantics and changes no dates.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(
     tag = "kind",
@@ -244,15 +207,14 @@ pub enum LateFinishLimit {
     rename_all_fields = "camelCase"
 )]
 pub enum TaskExplanation {
-    /// A summary whose dates are derived from its children by the rollup rules.
-    Summary { task_id: String },
-    /// A complete leaf, anchored at its normalized actual start and finish.
+    Summary {
+        task_id: String,
+    },
     Complete {
         task_id: String,
         actual_start: NaiveDateTime,
         actual_finish: NaiveDateTime,
     },
-    /// Any other leaf (not started or in progress), with its driver and float rationale.
     Scheduled {
         task_id: String,
         primary_driver: ScheduleDriver,
@@ -274,9 +236,7 @@ pub struct ScheduleResult {
     pub critical_task_ids: Vec<String>,
     pub critical_path: Vec<String>,
     pub directly_violated_leaf_task_ids: Vec<String>,
-    /// Normalized data-date instant when the job carries a data date.
     pub data_date: Option<NaiveDateTime>,
-    /// One deterministic explanation per task, ordered exactly like `tasks`.
     pub explanations: Vec<TaskExplanation>,
 }
 
@@ -309,12 +269,10 @@ impl ScheduleError {
     }
 }
 
-/// Calculates one deterministic, unconstrained finish-to-start schedule.
 pub fn calculate_schedule(input: &ScheduleInput) -> Result<ScheduleResult, ScheduleError> {
     calculate_schedule_with_constraints(input, &[])
 }
 
-/// Calculates one deterministic finish-to-start schedule with optional leaf constraints.
 pub fn calculate_schedule_with_constraints(
     input: &ScheduleInput,
     constraints: &[TaskConstraint],
@@ -322,8 +280,6 @@ pub fn calculate_schedule_with_constraints(
     calculate_schedule_with_progress(input, constraints, &ScheduleProgress::default())
 }
 
-/// Calculates one deterministic finish-to-start schedule with optional leaf
-/// constraints and optional data-date/progress status.
 pub fn calculate_schedule_with_progress(
     input: &ScheduleInput,
     constraints: &[TaskConstraint],
@@ -332,8 +288,6 @@ pub fn calculate_schedule_with_progress(
     let calendar = CalendarMath::new(&input.calendar, input.schedule_start)?;
     let hierarchy = TaskHierarchy::new(&input.tasks)?;
     let graph = LeafGraph::new(&hierarchy, &input.dependencies)?;
-    // Capture the entered civil dates (used by explanations) before the typed
-    // `constraints`/`progress` sets shadow the raw inputs.
     let entered_snet: HashMap<&str, NaiveDate> = constraints
         .iter()
         .filter_map(|c| c.start_no_earlier_than.map(|d| (c.task_id.as_str(), d)))
@@ -346,9 +300,6 @@ pub fn calculate_schedule_with_progress(
     let progress = ProgressSet::new(progress, &hierarchy, &graph, &calendar)?;
     let task_count = graph.tasks.len();
 
-    // Forward pass over remaining work. Complete leaves anchor at their actuals;
-    // incomplete leaves lower-bound their remaining work by the data-date instant
-    // (when set), their own SNET, and predecessor finishes plus lag.
     let mut early_bound = vec![0_i64; task_count];
     for (index, bound) in early_bound.iter_mut().enumerate() {
         if progress.status[index] != ProgressStatus::Complete {
@@ -385,8 +336,6 @@ pub fn calculate_schedule_with_progress(
             }
         }
         for edge in &graph.successors[task_index] {
-            // FS/FF bind the successor to the predecessor finish; SS/SF bind it
-            // to the predecessor start (its actual start when progressed).
             let anchor = match edge.dep_type {
                 DependencyType::FinishStart | DependencyType::FinishFinish => {
                     early_finish[task_index]
@@ -401,8 +350,6 @@ pub fn calculate_schedule_with_progress(
                     contribution = contribution.max(data_date);
                 }
             }
-            // FF/SF bound the successor finish; derive its start by subtracting
-            // the successor's remaining duration.
             let start_bound = match edge.dep_type {
                 DependencyType::FinishStart | DependencyType::StartStart => contribution,
                 DependencyType::FinishFinish | DependencyType::StartFinish => contribution
@@ -413,16 +360,12 @@ pub fn calculate_schedule_with_progress(
         }
     }
 
-    // The project finish is driven by remaining (incomplete) work; only when
-    // every leaf is complete does it fall back to the latest actual finish.
     let schedule_finish_offset = (0..task_count)
         .filter(|&index| progress.status[index] != ProgressStatus::Complete)
         .map(|index| early_finish[index])
         .max()
         .or_else(|| early_finish.iter().copied().max())
         .unwrap_or(0);
-    // Backward pass over remaining work. Complete leaves are fixed points that
-    // neither receive nor impose remaining-work float.
     let mut late_finish = vec![schedule_finish_offset; task_count];
     let mut late_start = vec![0_i64; task_count];
     for &task_index in graph.topological_order.iter().rev() {
@@ -434,17 +377,12 @@ pub fn calculate_schedule_with_progress(
         late_finish[task_index] =
             late_finish[task_index].min(constraints.finish_no_later_than[task_index]);
         let remaining = progress.remaining_duration[task_index];
-        // Each successor imposes an upper bound on this task's late finish,
-        // mirroring the forward-pass rule per type.
         let mut successor_bound = i64::MAX;
         let predecessor_started = progress.status[task_index] == ProgressStatus::InProgress;
         for edge in &graph.successors[task_index] {
             if progress.status[edge.other] == ProgressStatus::Complete {
                 continue;
             }
-            // SS/SF anchor on this (predecessor) task's start. Once it is started
-            // that start is an immovable actual, so the successor imposes no late
-            // bound through the edge — mirroring the forward-pass retained anchor.
             if predecessor_started
                 && matches!(
                     edge.dep_type,
@@ -494,8 +432,6 @@ pub fn calculate_schedule_with_progress(
         };
         let milestone = graph.durations[index] == 0;
         let actual_finish = if progress.status[index] == ProgressStatus::Complete {
-            // Anchor directly on the stored actual-finish instant; offsets are
-            // ambiguous at day boundaries and are not clamped to schedule start.
             progress.actual_finish_instant[index].expect("complete actual finish")
         } else {
             let constrained_milestone_start = milestone
@@ -585,8 +521,6 @@ pub fn calculate_schedule_with_progress(
         )?;
     }
 
-    // Pure post-pass: one deterministic explanation per task, ordered like
-    // `input.tasks`, computed from the arrays the passes already produced.
     let explanations = compute_explanations(
         input,
         &hierarchy,
@@ -672,10 +606,6 @@ pub fn calculate_schedule_with_progress(
     })
 }
 
-// Builds one deterministic explanation per task, ordered like `input.tasks`.
-// It mirrors the forward/backward binding math exactly and introduces no new
-// scheduling semantics. The wide argument list threads the already-computed
-// arrays positionally, keeping the binding logic next to the passes.
 #[allow(clippy::too_many_arguments)]
 fn compute_explanations(
     input: &ScheduleInput,
@@ -692,7 +622,6 @@ fn compute_explanations(
     late_start: &[i64],
     late_finish: &[i64],
     total_float: &[i64],
-    // The project-finish anchor; the residual `projectFinish` late-finish limit.
     schedule_finish_offset: i64,
     entered_snet: &HashMap<&str, NaiveDate>,
     entered_fnlt: &HashMap<&str, NaiveDate>,
@@ -723,14 +652,9 @@ fn compute_explanations(
         let in_progress = progress.status[li] == ProgressStatus::InProgress;
         let rem_start = remaining_start[li];
 
-        // Binding facts, pushed in precedence order: predecessor, startConstraint,
-        // dataDate, scheduleStart. binding[0] is therefore the primary driver.
         let mut binding: Vec<ScheduleDriver> = Vec::new();
-        // Whether a complete-predecessor data-date lift raised a binding edge; a
-        // contributing dataDate fact is reported once when so.
         let mut data_date_binds = false;
 
-        // Predecessors are pre-sorted lexical id then FS, SS, FF, SF.
         for edge in &graph.predecessors[li] {
             let p = edge.other;
             let anchor = match edge.dep_type {
@@ -768,7 +692,6 @@ fn compute_explanations(
             }
         }
 
-        // startConstraint: the un-floored normalized SNET offset equals the start.
         if constraints.normalized_start_dates[li].is_some()
             && constraints.start_no_earlier_than[li] == rem_start
         {
@@ -781,8 +704,6 @@ fn compute_explanations(
             });
         }
 
-        // dataDate: the data-date instant pushes incomplete work, either directly
-        // or via the complete-predecessor lift captured above. Reported once.
         if let Some(data_date) = progress.data_date_offset {
             if data_date == rem_start {
                 data_date_binds = true;
@@ -794,7 +715,6 @@ fn compute_explanations(
             });
         }
 
-        // scheduleStart: the floor, always a candidate; binds at offset zero.
         if rem_start == 0 {
             binding.push(ScheduleDriver::ScheduleStart {});
         }
@@ -809,10 +729,6 @@ fn compute_explanations(
             None
         };
 
-        // Calendar gap between the primary driver's reference date and the leaf's
-        // arrival date. Every reference is a reported/normalized civil date: the
-        // predecessor's driving-anchor instant, the entered SNET date, the
-        // normalized data-date instant, or the normalized schedule-start date.
         let reference_date: NaiveDate = match &primary_driver {
             ScheduleDriver::Predecessor {
                 task_id,
@@ -836,20 +752,6 @@ fn compute_explanations(
             ScheduleDriver::DataDate { date } => date.date(),
             ScheduleDriver::ScheduleStart {} => calendar.first_working_date,
         };
-        // The arrival primitive is chosen by the primary reference's anchor kind,
-        // not by FF/SF. A finish-anchored FF reference measures to the leaf's
-        // reported early-finish civil date. A finish-anchored FS reference keeps
-        // the reported early-start date when not started (a milestone's event
-        // instant aligns with the predecessor finish, preserving no-gap) and the
-        // remaining-work start when in progress. A start-anchored SF reference
-        // bounds the leaf's finish, so it converts the remaining-work finish
-        // offset with the start-instant primitive — never the leaf's start,
-        // which would sweep the leaf's own duration into the gap. The remaining
-        // start-anchored references (SS, startConstraint, dataDate,
-        // scheduleStart) use the remaining-work start converted the same way,
-        // for both started and not-started leaves; that lands a milestone on
-        // its actual working-day start instead of the prior-day event instant,
-        // so undisplaced hand-offs report no gap.
         let leaf_instants = instants[original_index].as_ref().expect("leaf instants");
         let arrival_date: NaiveDate = match &primary_driver {
             ScheduleDriver::Predecessor {
@@ -876,8 +778,6 @@ fn compute_explanations(
         } else {
             (arrival_date, reference_date)
         };
-        // Bounded scan: endpoints are civil dates within the 2000-2100 calendar
-        // window, so the loop runs at most ~36.5k iterations in the worst case.
         let mut non_working_day_count = 0_i64;
         let mut cursor = from_date;
         while cursor < to_date {
@@ -892,8 +792,6 @@ fn compute_explanations(
             non_working_day_count,
         });
 
-        // Late-finish limit: recompute the leaf's own backward-pass bounds and
-        // name the highest-precedence binding one (deadline > successor > project).
         let leaf_late_finish = late_finish[li];
         let late_finish_limit = if constraints.normalized_finish_dates[li].is_some()
             && constraints.finish_no_later_than[li] == leaf_late_finish
@@ -948,8 +846,6 @@ fn compute_explanations(
             match successor_limit {
                 Some(limit) => limit,
                 None => {
-                    // Residual: no deadline and no successor lowered the late
-                    // finish, so it still sits at the project-finish anchor.
                     debug_assert_eq!(leaf_late_finish, schedule_finish_offset);
                     LateFinishLimit::ProjectFinish {}
                 }
@@ -980,12 +876,8 @@ struct OffsetTask {
     duration_minutes: i64,
     constraint_violated: bool,
     percent_complete: u8,
-    // True when this task or any descendant leaf is not complete. Float and
-    // criticality are derived from incomplete descendants only.
     has_incomplete: bool,
-    // Minimum total float across incomplete descendant leaves; 0 when none.
     incomplete_total_float: i64,
-    // Duration-weighted percent rollup accumulators over leaf descendants.
     weighted_percent_numerator: i128,
     positive_leaf_duration: i128,
     milestone_leaf_count: u32,
@@ -1169,8 +1061,6 @@ fn derive_summary(
         .iter()
         .map(|task| task.milestone_complete_count)
         .sum();
-    // Duration-weighted percent over positive-duration leaves; fall back to
-    // all-milestone completeness when no positive-duration leaf exists.
     let percent_complete = if positive_leaf_duration > 0 {
         (weighted_percent_numerator / positive_leaf_duration) as u8
     } else if milestone_leaf_count > 0 && milestone_complete_count == milestone_leaf_count {
@@ -1178,8 +1068,6 @@ fn derive_summary(
     } else {
         0
     };
-    // Float and criticality derive from incomplete descendants only. A summary
-    // whose descendants are all complete reports zero float and is not critical.
     let has_incomplete = calculated_children.iter().any(|task| task.has_incomplete);
     let incomplete_total_float = calculated_children
         .iter()
@@ -1224,8 +1112,6 @@ fn derive_summary(
     Ok(calculated)
 }
 
-// Recursively resolves civil instants; the wide argument list threads the
-// validated leaf context without hiding it behind a bundle struct.
 #[allow(clippy::too_many_arguments)]
 fn derive_task_instants(
     index: usize,
@@ -1250,8 +1136,6 @@ fn derive_task_instants(
         let milestone = offset.duration_minutes == 0;
         match progress.status[leaf_index] {
             ProgressStatus::Complete => {
-                // Anchor early and late instants on the stored actual instants
-                // rather than re-deriving from ambiguous, unclamped offsets.
                 let early_finish =
                     progress.actual_finish_instant[leaf_index].expect("complete actual finish");
                 let early_start = if milestone {
@@ -1449,7 +1333,6 @@ enum ProgressStatus {
     Complete,
 }
 
-/// Validated and normalized per-leaf progress plus the job data-date instant.
 struct ProgressSet {
     data_date_offset: Option<i64>,
     data_date_instant: Option<NaiveDateTime>,
@@ -1475,8 +1358,6 @@ impl ProgressSet {
             leaf_indices.insert(task.id.as_str(), index);
         }
 
-        // Progress entries require an explicit data date; a data date with no
-        // entries is a valid empty status update.
         let data_date = progress.data_date;
         if !progress.entries.is_empty() && data_date.is_none() {
             return Err(invalid_progress(
@@ -1544,7 +1425,6 @@ impl ProgressSet {
             let milestone = graph.durations[index] == 0;
             let data_date = data_date.expect("entries validated against a data date");
 
-            // Percent/actual-date combination rules.
             match entry.percent_complete {
                 0 => {
                     if entry.actual_start.is_some() || entry.actual_finish.is_some() {
@@ -1599,7 +1479,6 @@ impl ProgressSet {
                 }
             }
 
-            // Civil-date ordering: actuals precede one another and the data date.
             if let (Some(start), Some(finish)) = (entry.actual_start, entry.actual_finish) {
                 if start > finish {
                     return Err(invalid_progress(
@@ -1635,7 +1514,6 @@ impl ProgressSet {
                 }
             }
 
-            // Normalize actuals onto working-day boundaries.
             percent[index] = entry.percent_complete;
             if let Some(start) = entry.actual_start {
                 let normalized = calendar.working_date_on_or_after(start)?;
@@ -1649,9 +1527,6 @@ impl ProgressSet {
                     Some(calendar.finish_offset_for_working_date(normalized)?);
                 actual_finish_instant[index] = Some(calendar.working_day_finish(normalized)?);
             }
-            // Compare normalized civil instants: a start that rolls forward past
-            // a finish that rolls back (e.g. weekend actuals) is an inversion the
-            // raw-date check cannot see.
             if let (Some(start), Some(finish)) =
                 (actual_start_instant[index], actual_finish_instant[index])
             {
@@ -1667,7 +1542,6 @@ impl ProgressSet {
             }
         }
 
-        // Remaining duration = duration - floor(duration * percent / 100).
         let mut remaining_duration = vec![0_i64; leaf_count];
         for index in 0..leaf_count {
             let duration = graph.durations[index];
@@ -1690,9 +1564,6 @@ impl ProgressSet {
     }
 }
 
-/// One directed dependency edge in the leaf graph. `other` is the leaf index at
-/// the far end (successor in a successor list, predecessor in a predecessor
-/// list); `dep_type` and `lag` carry the typed, signed relationship.
 #[derive(Clone, Copy)]
 struct Edge {
     other: usize,
@@ -1732,8 +1603,6 @@ impl<'a> LeafGraph<'a> {
         let mut successors = vec![Vec::new(); leaf_tasks.len()];
         let mut seen = HashSet::new();
         for dependency in dependencies {
-            // Signed lag is legal on every type; the forward pass clamps floored
-            // dates at schedule start rather than rejecting negative lag.
             let predecessor_original = hierarchy
                 .task_indices
                 .get(dependency.predecessor_task_id.as_str())
@@ -1776,8 +1645,6 @@ impl<'a> LeafGraph<'a> {
                     "a task cannot depend on itself",
                 ));
             }
-            // Identity includes the type, so different-type links between the
-            // same pair are legal while an exact repeat is rejected.
             if !seen.insert((predecessor, successor, dependency.dependency_type)) {
                 return Err(invalid_dependency(
                     "dependency_duplicate",
@@ -1815,8 +1682,6 @@ impl<'a> LeafGraph<'a> {
         })
     }
 
-    // The offset arrays are threaded positionally rather than bundled to keep
-    // the driving-path math close to the forward/backward passes.
     #[allow(clippy::too_many_arguments)]
     fn critical_path(
         &self,
@@ -1828,8 +1693,6 @@ impl<'a> LeafGraph<'a> {
         directly_violated: &[usize],
         completed: &[bool],
     ) -> Vec<usize> {
-        // A predecessor drives the current leaf when its type-appropriate anchor
-        // plus lag exactly meets the current leaf's type-appropriate target.
         let drives = |edge: &Edge, current: usize| -> bool {
             let anchor = match edge.dep_type {
                 DependencyType::FinishStart | DependencyType::FinishFinish => {
@@ -1845,7 +1708,6 @@ impl<'a> LeafGraph<'a> {
             };
             anchor.checked_add(edge.lag) == Some(target)
         };
-        // The primary driving path traces incomplete leaves only.
         if directly_violated
             .iter()
             .any(|&index| !completed[index] && total_float[index] < 0)
@@ -1873,12 +1735,6 @@ impl<'a> LeafGraph<'a> {
             path.reverse();
             return path;
         }
-        // A terminal driving leaf is an incomplete leaf that finishes the project
-        // with zero float. Under SS/FF/SF such a leaf can still have incomplete
-        // successors, so there is no "successors complete" filter; instead a
-        // candidate that drives a deeper candidate is excluded so the deepest
-        // wins, then lexical order breaks ties. The drives relation is acyclic,
-        // so a sink candidate always exists when any candidate does.
         let is_terminal_candidate = |index: usize| {
             !completed[index] && total_float[index] == 0 && early_finish[index] == schedule_finish
         };
@@ -1919,8 +1775,6 @@ fn topological_order(
     successors: &[Vec<Edge>],
     predecessors: &[Vec<Edge>],
 ) -> Result<Vec<usize>, ScheduleError> {
-    // Any directed cycle is rejected regardless of link type: each parallel edge
-    // counts toward the in-degree, so the multigraph resolves like a simple one.
     let mut remaining_predecessors = predecessors.iter().map(Vec::len).collect::<Vec<_>>();
     let mut ready = remaining_predecessors
         .iter()
@@ -1951,8 +1805,6 @@ fn topological_order(
     Ok(order)
 }
 
-/// The maximum number of dated exceptions one calendar may carry. Bounds every
-/// day scan and every exception-correction loop.
 const MAX_CALENDAR_EXCEPTIONS: usize = 4000;
 
 struct CalendarMath {
@@ -1960,12 +1812,7 @@ struct CalendarMath {
     workday_start_minute: i64,
     workday_duration_minutes: i64,
     first_working_date: NaiveDate,
-    /// Every dated non-working exception, for the iterative working-day predicate.
     exceptions: HashSet<NaiveDate>,
-    /// Sorted closed-form weekly offsets of the exceptions that fall on a working
-    /// weekday at or after `first_working_date`. Used to correct the closed-form
-    /// offset math in both directions. Exceptions on non-working weekdays or
-    /// before the first working date never shift any working-day offset.
     working_exception_offsets: Vec<i64>,
 }
 
@@ -1997,8 +1844,6 @@ impl CalendarMath {
                 "the working interval must fit within one local day",
             ));
         }
-        // Validate the exception list: bounded count, in-range years, and no
-        // duplicates. Canonical date text is handled at the parse boundary.
         if calendar.exceptions.len() > MAX_CALENDAR_EXCEPTIONS {
             return Err(invalid_calendar(
                 "calendar_too_many_exceptions",
@@ -2029,10 +1874,6 @@ impl CalendarMath {
             exceptions,
             working_exception_offsets: Vec::new(),
         };
-        // Precompute the sorted weekly offsets of every exception that lands on a
-        // working weekday, keyed relative to the first working date (offset 0).
-        // Pre-start exceptions get negative offsets so backward normalization and
-        // negative-offset traversal stay consistent with the forward direction.
         let mut offsets = Vec::new();
         for &exception in &math.exceptions {
             if math.working_weekdays.contains(&exception.weekday()) {
@@ -2098,21 +1939,12 @@ impl CalendarMath {
             .ok_or(ScheduleError::ScheduleOutOfRange)
     }
 
-    /// Maps a 0-based working-day offset to its civil date, honoring exceptions.
-    /// `first_working_date` is offset 0. Uses the weekly closed form as a lower
-    /// bound then corrects over the bounded exception list (both are exact for a
-    /// calendar with no working exceptions, so output is byte-identical there).
     fn working_date_after(&self, working_days: i64) -> Result<NaiveDate, ScheduleError> {
         if self.working_exception_offsets.is_empty() {
             return self.weekly_working_date_after(working_days);
         }
-        // The correction list may hold negative offsets (pre-start exceptions), so
-        // the number of exceptions in [0, weekly)/[weekly, 0) is measured against
-        // the zero boundary.
         let below_zero = self.exception_count_below(0);
         if working_days >= 0 {
-            // Each working exception in [0, answer) shifts the answer one weekly
-            // slot later; the fixpoint is monotone and bounded by the count.
             let mut preceding = 0_i64;
             loop {
                 let weekly_offset = working_days
@@ -2133,8 +1965,6 @@ impl CalendarMath {
                 preceding = count;
             }
         } else {
-            // Mirror image for dates before the first working date: each pre-start
-            // exception in [weekly, 0) pushes the weekly slot one further back.
             let mut trailing = 0_i64;
             loop {
                 let weekly_offset = working_days
@@ -2157,7 +1987,6 @@ impl CalendarMath {
         }
     }
 
-    /// Count of working-exception offsets strictly less than `bound`.
     fn exception_count_below(&self, bound: i64) -> i64 {
         self.working_exception_offsets
             .partition_point(|&offset| offset < bound) as i64
@@ -2226,11 +2055,6 @@ impl CalendarMath {
             .ok_or(ScheduleError::ScheduleOutOfRange)
     }
 
-    /// Working-day offset of a working date, honoring exceptions. `date` is always
-    /// a working date, so no exception equals its offset. For dates at or after
-    /// the first working date, subtract the working exceptions in `[0, weekly)`;
-    /// for earlier dates, add back the pre-start exceptions in `[weekly, 0)` so
-    /// the negative regime agrees with `working_date_after`.
     fn working_offset_for_date(&self, date: NaiveDate) -> Result<i64, ScheduleError> {
         let weekly = self.weekly_offset_for_date(date)?;
         let below_zero = self.exception_count_below(0);
@@ -2281,8 +2105,6 @@ impl CalendarMath {
     }
 }
 
-/// The centralized working-day predicate: a working weekday that is not a dated
-/// non-working exception.
 fn is_working_date(
     date: NaiveDate,
     working_weekdays: &HashSet<Weekday>,
@@ -2372,8 +2194,6 @@ mod calendar_math_tests {
         NaiveDate::from_ymd_opt(y, m, d).expect("valid date")
     }
 
-    /// Reference Nth working date by a plain day scan, independent of the
-    /// closed-form offset math. Supports negative indices (walk backward).
     fn reference_date(math: &CalendarMath, index: i64) -> NaiveDate {
         let working = |date: NaiveDate| {
             math.working_weekdays.contains(&date.weekday()) && !math.exceptions.contains(&date)
@@ -2410,34 +2230,29 @@ mod calendar_math_tests {
 
     #[test]
     fn offset_math_round_trips_across_positive_and_negative_regimes() {
-        // Start Wednesday with exceptions both before and after the first working
-        // date, including the two days immediately before the start.
-        let start = ymd(2026, 1, 14); // Wednesday
+        let start = ymd(2026, 1, 14);
         let exceptions = [
-            ymd(2026, 1, 5),  // Monday, pre-start
-            ymd(2026, 1, 6),  // Tuesday, pre-start
-            ymd(2026, 1, 13), // Tuesday, immediately before start
-            ymd(2026, 1, 16), // Friday, post-start
-            ymd(2026, 1, 20), // Tuesday, post-start
-            ymd(2026, 1, 21), // Wednesday, adjacent run
-            ymd(2026, 3, 7),  // Saturday, non-working weekday (no-op)
+            ymd(2026, 1, 5),
+            ymd(2026, 1, 6),
+            ymd(2026, 1, 13),
+            ymd(2026, 1, 16),
+            ymd(2026, 1, 20),
+            ymd(2026, 1, 21),
+            ymd(2026, 3, 7),
         ];
         let math = CalendarMath::new(&calendar(&exceptions), start).expect("calendar");
 
         for index in -20_i64..=60 {
             let date = math.working_date_after(index).expect("date");
-            // The mapped date is a genuine working date.
             assert!(
                 math.working_weekdays.contains(&date.weekday()) && !math.exceptions.contains(&date),
                 "offset {index} landed on a non-working date {date}"
             );
-            // It matches an independent day scan.
             assert_eq!(
                 date,
                 reference_date(&math, index),
                 "offset {index} date mismatch"
             );
-            // The inverse agrees exactly in both directions.
             assert_eq!(
                 math.working_offset_for_date(date).expect("offset"),
                 index,
