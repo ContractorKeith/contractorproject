@@ -1,7 +1,3 @@
-// Command-boundary contract for dated calendar exceptions (issue #53): audited
-// add/remove, atomic validation, durability, and regression against baselines
-// and typed dependencies.
-
 use chrono::{Duration, NaiveDate};
 use contractorproject_lib::application::{
     AddDependencyRequest, ApplicationError, ApplicationService, CalendarExceptionRequest,
@@ -53,7 +49,6 @@ fn job_state(service: &ApplicationService, job_id: &str) -> Job {
         .expect("job present")
 }
 
-/// Creates a job with a Monday schedule start and a single 480-minute leaf `A`.
 fn job_with_leaf(service: &ApplicationService) -> (String, String) {
     let job = service
         .create_job(
@@ -130,7 +125,6 @@ fn adding_an_exception_persists_shifts_the_schedule_and_survives_restart() {
     {
         let service = ApplicationService::open(&path).expect("open");
         (job_id, task_id) = job_with_leaf(&service);
-        // A starts Monday before any exception.
         assert_eq!(
             leaf_start(&service, &job_id, &task_id),
             "2026-08-17T08:00:00"
@@ -149,13 +143,11 @@ fn adding_an_exception_persists_shifts_the_schedule_and_survives_restart() {
             .expect("add exception");
         assert_eq!(job.version, version + 1);
         assert_eq!(job.calendar_exceptions, vec![MONDAY.to_string()]);
-        // Closing Monday pushes A to Tuesday.
         assert_eq!(
             leaf_start(&service, &job_id, &task_id),
             "2026-08-18T08:00:00"
         );
     }
-    // Reopen: the exception and its scheduling effect survive.
     let service = ApplicationService::open(&path).expect("reopen");
     assert_eq!(
         job_state(&service, &job_id).calendar_exceptions,
@@ -253,7 +245,7 @@ fn a_stale_job_version_is_rejected() {
             CalendarExceptionRequest {
                 job_id: job_id.clone(),
                 date: MONDAY.into(),
-                expected_job_version: 1, // stale
+                expected_job_version: 1,
             },
         )
         .expect_err("stale version");
@@ -345,7 +337,6 @@ fn an_exception_that_inverts_persisted_actuals_rejects_atomically() {
     let service = ApplicationService::open(&path).expect("open");
     let (job_id, task_id) = job_with_leaf(&service);
 
-    // Complete A with equal Thursday actuals and a Friday data date.
     let hierarchy = service.list_tasks(&job_id).expect("tasks");
     let leaf = hierarchy
         .tasks
@@ -379,8 +370,6 @@ fn an_exception_that_inverts_persisted_actuals_rejects_atomically() {
         )
         .expect("progress");
 
-    // Closing Thursday inverts the completed actuals (start normalizes forward,
-    // finish backward), so the add rejects and nothing persists.
     let version = job_state(&service, &job_id).version;
     let error = service
         .add_calendar_exception(
@@ -408,8 +397,6 @@ fn a_pre_existing_structural_defect_is_not_blamed_on_the_exception() {
     let temp = tempfile::tempdir().expect("temp");
     let path = temp.path().join("contractorproject.sqlite3");
     let service = ApplicationService::open(&path).expect("open");
-    // A job whose only leaf has no duration cannot schedule, but the exception
-    // add must not be blamed for that pre-existing defect.
     let job = service
         .create_job(
             command_context(),
@@ -463,7 +450,6 @@ fn baselines_and_typed_dependencies_are_untouched_by_an_exception() {
     let service = ApplicationService::open(&path).expect("open");
     let (job_id, task_a) = job_with_leaf(&service);
 
-    // Add a second leaf B and a typed SS dependency A -> B.
     let version = job_state(&service, &job_id).version;
     let task_b = service
         .create_task(
@@ -502,7 +488,6 @@ fn baselines_and_typed_dependencies_are_untouched_by_an_exception() {
         )
         .expect("dependency");
 
-    // Snapshot a baseline, then capture its immutable rows.
     let version = job_state(&service, &job_id).version;
     service
         .create_baseline(
@@ -516,7 +501,6 @@ fn baselines_and_typed_dependencies_are_untouched_by_an_exception() {
         .expect("baseline");
     let baseline_before = baseline_rows(&path);
 
-    // Add an exception, which replans the live schedule.
     let version = job_state(&service, &job_id).version;
     service
         .add_calendar_exception(
@@ -529,8 +513,6 @@ fn baselines_and_typed_dependencies_are_untouched_by_an_exception() {
         )
         .expect("exception");
 
-    // The baseline snapshot rows are byte-identical, the typed link is intact,
-    // and the schedule still computes with a baseline comparison (variance).
     assert_eq!(baseline_rows(&path), baseline_before);
     let hierarchy = service.list_tasks(&job_id).expect("tasks");
     assert_eq!(hierarchy.dependencies.len(), 1);
@@ -567,10 +549,6 @@ fn baseline_rows(path: &Path) -> Vec<String> {
         .expect("collect")
 }
 
-// --- Migration and backup/restore (v9 and later) ----------------------------
-
-/// Writes an exact-v8 database (schema_migrations 1..8, typed dependencies, one
-/// scheduled leaf) so the v8 -> v9 upgrade can be exercised.
 fn write_exact_v8_database(path: &Path) {
     let connection = Connection::open(path).expect("create v8");
     connection
@@ -633,7 +611,6 @@ fn an_exact_v8_database_upgrades_and_then_accepts_an_exception() {
         })
         .expect("version");
     assert_eq!(migrated, 10);
-    // The migrated job accepts an exception, which shifts its leaf off Monday.
     assert_eq!(
         leaf_start(&service, "job-v8", "leaf"),
         "2026-08-17T08:00:00"
@@ -702,8 +679,6 @@ fn the_current_database_with_an_exception_backs_up_and_restores() {
     assert_eq!(calendar_exception_count(&restored), 1);
 }
 
-// --- Boundary validation independent of schedule computability (item 2) -----
-
 fn bare_job(service: &ApplicationService) -> String {
     service
         .create_job(
@@ -728,8 +703,6 @@ fn calendar_json(path: &Path, job_id: &str) -> String {
         .expect("calendar json")
 }
 
-/// Inserts `count` distinct in-range canonical exception dates for a job directly,
-/// bypassing the command layer, to set up the per-job cap boundary cheaply.
 fn seed_exceptions(path: &Path, job_id: &str, count: usize) {
     let connection = Connection::open(path).expect("open db");
     let mut day = NaiveDate::from_ymd_opt(2000, 1, 1).expect("date");
@@ -749,7 +722,7 @@ fn an_out_of_range_year_is_rejected_on_a_start_less_job() {
     let temp = tempfile::tempdir().expect("temp");
     let path = temp.path().join("contractorproject.sqlite3");
     let service = ApplicationService::open(&path).expect("open");
-    let job_id = bare_job(&service); // no schedule start
+    let job_id = bare_job(&service);
     let version = job_state(&service, &job_id).version;
     let error = service
         .add_calendar_exception(
@@ -768,7 +741,6 @@ fn an_out_of_range_year_is_rejected_on_a_start_less_job() {
             ..
         }
     ));
-    // Nothing was staged, so backup verification stays healthy.
     assert_eq!(calendar_exception_count(&path), 0);
     assert!(
         service
@@ -790,7 +762,6 @@ fn the_per_job_cap_holds_at_the_command_boundary() {
     let path = temp.path().join("contractorproject.sqlite3");
     let service = ApplicationService::open(&path).expect("open");
     let (job_id, _task_id) = job_with_leaf(&service);
-    // 3999 pre-seeded rows: the 4000th add is accepted at the boundary.
     seed_exceptions(&path, &job_id, 3999);
     let version = job_state(&service, &job_id).version;
     service
@@ -804,7 +775,6 @@ fn the_per_job_cap_holds_at_the_command_boundary() {
         )
         .expect("4000th accepted");
     assert_eq!(calendar_exception_count(&path), 4000);
-    // The 4001st is rejected by the transaction-scoped count check.
     let version = job_state(&service, &job_id).version;
     let error = service
         .add_calendar_exception(
@@ -826,15 +796,12 @@ fn the_per_job_cap_holds_at_the_command_boundary() {
     assert_eq!(calendar_exception_count(&path), 4000);
 }
 
-// --- The staged-bad-exception wedge can no longer occur (item 3) -------------
-
 #[test]
 fn a_valid_exception_staged_before_a_schedule_start_stays_healthy() {
     let temp = tempfile::tempdir().expect("temp");
     let path = temp.path().join("contractorproject.sqlite3");
     let service = ApplicationService::open(&path).expect("open");
     let job_id = bare_job(&service);
-    // Stage a valid exception while the job has no schedule start.
     let version = job_state(&service, &job_id).version;
     service
         .add_calendar_exception(
@@ -846,7 +813,6 @@ fn a_valid_exception_staged_before_a_schedule_start_stays_healthy() {
             },
         )
         .expect("stage exception");
-    // Now set the schedule start and a leaf; the schedule computes cleanly.
     let version = job_state(&service, &job_id).version;
     let job = service
         .update_schedule(
@@ -881,7 +847,6 @@ fn a_valid_exception_staged_before_a_schedule_start_stays_healthy() {
             },
         )
         .expect("duration");
-    // get_schedule is healthy and the staged closure shifted the leaf off Monday.
     assert_eq!(
         leaf_start(&service, &job_id, &task.task.id),
         "2026-08-18T08:00:00"
@@ -894,7 +859,6 @@ fn a_staged_exception_that_inverts_later_actuals_is_caught_at_statusing() {
     let path = temp.path().join("contractorproject.sqlite3");
     let service = ApplicationService::open(&path).expect("open");
     let (job_id, task_id) = job_with_leaf(&service);
-    // Stage an exception on a Thursday.
     let version = job_state(&service, &job_id).version;
     service
         .add_calendar_exception(
@@ -906,8 +870,6 @@ fn a_staged_exception_that_inverts_later_actuals_is_caught_at_statusing() {
             },
         )
         .expect("stage exception");
-    // Complete the leaf with equal actuals on the now-closed Thursday: the staged
-    // exception inverts normalization, so the statusing edit rejects.
     let leaf = service
         .list_tasks(&job_id)
         .expect("tasks")
@@ -950,8 +912,6 @@ fn a_staged_exception_that_inverts_later_actuals_is_caught_at_statusing() {
     ));
 }
 
-// --- calendar_json stays exception-free (item 4) ----------------------------
-
 #[test]
 fn update_schedule_strips_client_supplied_exceptions_from_calendar_json() {
     let temp = tempfile::tempdir().expect("temp");
@@ -959,7 +919,6 @@ fn update_schedule_strips_client_supplied_exceptions_from_calendar_json() {
     let service = ApplicationService::open(&path).expect("open");
     let (job_id, _task_id) = job_with_leaf(&service);
 
-    // A client attaches exceptions to the calendar in an update_schedule call.
     let mut calendar = working_calendar();
     calendar.exceptions = vec![NaiveDate::from_ymd_opt(2026, 8, 25).expect("date")];
     let version = job_state(&service, &job_id).version;
@@ -974,13 +933,10 @@ fn update_schedule_strips_client_supplied_exceptions_from_calendar_json() {
             },
         )
         .expect("update schedule");
-    // The v9 table is the single source of truth: nothing was persisted there and
-    // calendar_json carries no exceptions.
     assert!(job.calendar_exceptions.is_empty());
     assert_eq!(calendar_exception_count(&path), 0);
     assert!(!calendar_json(&path, &job_id).contains("exception"));
 
-    // Adding then removing a real exception also leaves calendar_json untouched.
     let version = job_state(&service, &job_id).version;
     service
         .add_calendar_exception(
