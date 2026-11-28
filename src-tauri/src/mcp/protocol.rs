@@ -1,17 +1,9 @@
-//! JSON-RPC 2.0 wire shapes for the stdio helper, and how an `ApplicationError`
-//! becomes an error response.
-//!
-//! Hand-rolled on purpose, matching ContractorBooks: MCP over stdio is
-//! newline-delimited JSON-RPC and this helper needs four methods. A small
-//! synchronous loop matches the blocking SQLite seam it wraps.
-
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
 use crate::error::ApplicationError;
 use crate::mcp::bounded;
 
-/// The MCP revision this helper implements (same as ContractorBooks).
 pub const PROTOCOL_VERSION: &str = "2025-06-18";
 
 pub const PARSE_ERROR: i64 = -32700;
@@ -21,8 +13,6 @@ pub const INVALID_PARAMS: i64 = -32602;
 pub const INTERNAL_ERROR: i64 = -32603;
 pub const APPLICATION_ERROR: i64 = -32000;
 
-/// One incoming message. An absent `id` is a notification (answered with
-/// silence); `"id": null` is a request whose id is null (answered).
 #[derive(Debug, Deserialize)]
 pub struct Request {
     #[serde(default, deserialize_with = "present_id")]
@@ -53,13 +43,9 @@ pub fn error(id: Value, code: i64, message: &str, data: Option<Value>) -> Value 
     json!({ "jsonrpc": "2.0", "id": id, "error": Value::Object(body) })
 }
 
-/// Structured `data` on an error: the stable `kind` from docs/LOCAL_API.md plus
-/// the safe details an agent needs to recover (field path, current version).
 pub fn error_data(error: &ApplicationError) -> Value {
     let mut data = Map::new();
     let kind = match error {
-        // `read_only` is its own documented kind even though it travels as a
-        // validation failure inside the application error type.
         ApplicationError::ValidationFailed {
             code: "read_only", ..
         } => "read_only",
@@ -101,8 +87,6 @@ pub fn error_data(error: &ApplicationError) -> Value {
     Value::Object(data)
 }
 
-/// Bad input is the caller's mistake (-32602); everything else is the
-/// application refusing the command (-32000).
 pub fn error_code(error: &ApplicationError) -> i64 {
     match error {
         ApplicationError::InvalidInput { .. } => INVALID_PARAMS,
@@ -110,7 +94,6 @@ pub fn error_code(error: &ApplicationError) -> i64 {
     }
 }
 
-/// A tool result: one JSON text block plus the same value as structured content.
 pub fn tool_content(value: &Value) -> Value {
     json!({
         "content": [{ "type": "text", "text": serde_json::to_string_pretty(value).unwrap_or_default() }],
@@ -119,7 +102,6 @@ pub fn tool_content(value: &Value) -> Value {
     })
 }
 
-/// The refusal for a write tool called in read-only mode.
 pub fn read_only_error() -> ApplicationError {
     ApplicationError::ValidationFailed {
         code: "read_only",

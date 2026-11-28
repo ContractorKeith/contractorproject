@@ -1,6 +1,3 @@
-//! The read tools. Each calls the same `ApplicationService` read the desktop UI
-//! uses; nothing here touches SQLite or computes schedule facts itself.
-
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -26,7 +23,6 @@ struct JobArgs {
     include_tasks: bool,
 }
 
-/// Run a read tool, or return `None` when the name is not one.
 pub fn call(
     service: &ApplicationService,
     name: &str,
@@ -50,7 +46,6 @@ pub fn call(
     Some(answer)
 }
 
-/// Bounded, offset-paged job list.
 fn list_jobs(service: &ApplicationService, args: ListJobsArgs) -> Result<Value, ApplicationError> {
     let limit = match args.limit {
         None => DEFAULT_LIMIT,
@@ -78,7 +73,6 @@ fn list_jobs(service: &ApplicationService, args: ListJobsArgs) -> Result<Value, 
     Ok(json!({ "items": items, "totalCount": total, "limit": limit, "offset": offset }))
 }
 
-/// One job by ID, searching draft then archived jobs through the seam.
 fn get_job(service: &ApplicationService, args: JobArgs) -> Result<Value, ApplicationError> {
     let job = find_job(service, &args.job_id)?;
     let mut value = json!({ "job": job });

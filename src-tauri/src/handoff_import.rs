@@ -1,10 +1,3 @@
-//! Import a ContractorCRM hand-off envelope as a new ContractorProject job.
-//!
-//! The envelope file is the entire interface: ContractorProject never links
-//! against CRM code and never reads a CRM database. The envelope is versioned
-//! (`schemaVersion`), additive within a major version, so unknown fields are
-//! ignored on purpose.
-
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -13,13 +6,9 @@ use uuid::Uuid;
 use crate::application::{ApplicationService, CommandActor, CommandContext, CreateJobRequest};
 use crate::storage::{verify_existing_project_database, LATEST_SCHEMA_VERSION};
 
-/// The only envelope major version this build understands.
 pub const SUPPORTED_SCHEMA_VERSION: i64 = 1;
-/// The envelope discriminator ContractorCRM writes for opportunity hand-offs.
 pub const ENVELOPE_KIND: &str = "opportunity_handoff";
-/// Fallback when neither the flag nor the environment names a time zone.
 pub const DEFAULT_TIMEZONE: &str = "UTC";
-/// Client label recorded in the command log for imported jobs.
 pub const CLIENT_NAME: &str = "handoff-import";
 
 pub const USAGE: &str = "\
@@ -37,7 +26,6 @@ Options:
   -h, --help         Show this message.
 ";
 
-/// One line of stdout on success.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ImportedJob {
@@ -53,8 +41,6 @@ pub struct Options {
     pub timezone: Option<String>,
 }
 
-// Unknown fields are ignored deliberately: the envelope contract is
-// additive-only within a major version.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Envelope {
@@ -70,7 +56,6 @@ struct EnvelopeOpportunity {
     name: Option<String>,
 }
 
-/// Parse the command line. `Ok(None)` means "help was asked for".
 pub fn parse_arguments(arguments: &[String]) -> Result<Option<Options>, String> {
     let mut envelope: Option<PathBuf> = None;
     let mut database: Option<PathBuf> = None;
@@ -124,8 +109,6 @@ fn assign(
     }
 }
 
-/// Read + validate an envelope and create the matching job. Errors are
-/// user-facing strings; the caller prints them to stderr and exits nonzero.
 pub fn import(options: &Options) -> Result<ImportedJob, String> {
     let (source_id, name) = read_opportunity(&options.envelope)?;
     let timezone = resolve_timezone(options.timezone.as_deref());
@@ -152,13 +135,6 @@ pub fn import(options: &Options) -> Result<ImportedJob, String> {
     })
 }
 
-/// Refuse to write into a database file this tool did not create.
-///
-/// `--database` is documented as "created if missing", so a path that does not
-/// exist is still made fresh. But an *existing* file is opened and migrated,
-/// and that would stamp a ContractorProject schema into somebody else's SQLite
-/// file (a CRM database, a browser profile, anything). So an existing file has
-/// to already carry our schema, at a version this build understands.
 fn guard_database(database_path: &Path) -> Result<(), String> {
     if !database_path.exists() {
         return Ok(());
@@ -170,7 +146,6 @@ fn guard_database(database_path: &Path) -> Result<(), String> {
         ));
     }
 
-    // Read-only so a refusal never touches the file.
     let connection = rusqlite::Connection::open_with_flags(
         database_path,
         rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
@@ -210,7 +185,6 @@ fn guard_database(database_path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Envelope validation: version gate, kind gate, required opportunity name.
 fn read_opportunity(envelope_path: &Path) -> Result<(String, String), String> {
     if !envelope_path.is_file() {
         return Err(format!(
@@ -267,7 +241,6 @@ fn read_opportunity(envelope_path: &Path) -> Result<(String, String), String> {
     Ok((source_id, name))
 }
 
-/// Flag wins, then the process time zone, then UTC.
 fn resolve_timezone(flag: Option<&str>) -> String {
     let candidates = [
         flag.map(str::to_owned),

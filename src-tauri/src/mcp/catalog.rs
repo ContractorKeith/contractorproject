@@ -1,12 +1,5 @@
-//! The tool catalog: every tool the helper exposes, its mode, and its input schema.
-//!
-//! Schemas are hints for the agent; the real gate is the Rust application seam,
-//! which validates every field exactly as it does for the desktop UI.
-//! docs/LOCAL_API.md is kept in step with this list by hand.
-
 use serde_json::{json, Map, Value};
 
-/// Read tools are listed in both modes; write tools only in read-write (the default).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Access {
     Read,
@@ -46,11 +39,9 @@ const fn opt(name: &'static str, ty: &'static str, note: &'static str) -> Field 
     }
 }
 
-/// Default and maximum page size for list_jobs.
 pub const DEFAULT_LIMIT: usize = 50;
 pub const MAX_LIMIT: usize = 200;
 
-/// Every write carries this; reuse it only when retrying the same change.
 const COMMAND_ID: Field = req(
     "commandId",
     "string",
@@ -78,7 +69,6 @@ pub fn find(name: &str) -> Option<&'static ToolSpec> {
     TOOLS.iter().find(|tool| tool.name == name)
 }
 
-/// The JSON Schema a client sees for one tool.
 pub fn input_schema(tool: &ToolSpec) -> Value {
     let mut properties = Map::new();
     let mut required: Vec<Value> = Vec::new();
@@ -108,7 +98,6 @@ pub fn descriptor(tool: &ToolSpec) -> Value {
 }
 
 static TOOLS: &[ToolSpec] = &[
-    // --- reads -----------------------------------------------------------------
     ToolSpec {
         name: "list_jobs",
         access: Access::Read,
@@ -151,7 +140,6 @@ static TOOLS: &[ToolSpec] = &[
         description: "List the job's saved schedule baselines.",
         fields: &[JOB_ID],
     },
-    // --- writes ----------------------------------------------------------------
     ToolSpec {
         name: "create_job",
         access: Access::Write,
