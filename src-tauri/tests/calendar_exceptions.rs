@@ -3,8 +3,9 @@ use std::collections::HashSet;
 use chrono::{Datelike, Duration, NaiveDate, NaiveDateTime, Weekday};
 use contractorproject_lib::scheduling::{
     calculate_schedule, calculate_schedule_with_constraints, calculate_schedule_with_progress,
-    CalendarWeekday, Dependency, DependencyType, ScheduleInput, ScheduleProgress, ScheduleTask,
-    TaskConstraint, TaskProgress, WorkingCalendar, MAX_CALENDAR_EXCEPTIONS,
+    calendar_exception_year_in_range, CalendarWeekday, Dependency, DependencyType, ScheduleInput,
+    ScheduleProgress, ScheduleTask, TaskConstraint, TaskProgress, WorkingCalendar,
+    MAX_CALENDAR_EXCEPTIONS,
 };
 
 fn date(value: &str) -> NaiveDate {
@@ -491,4 +492,12 @@ fn more_than_the_exception_cap_is_rejected() {
     let exceptions = calendar_dates(MAX_CALENDAR_EXCEPTIONS + 1);
     let refs: Vec<&str> = exceptions.iter().map(String::as_str).collect();
     assert_eq!(reject_calendar(&refs), "calendar_too_many_exceptions");
+}
+
+#[test]
+fn calendar_exception_year_window_is_inclusive_from_2000_through_2100() {
+    assert!(calendar_exception_year_in_range(date("2000-01-01")));
+    assert!(calendar_exception_year_in_range(date("2100-12-31")));
+    assert!(!calendar_exception_year_in_range(date("1999-12-31")));
+    assert!(!calendar_exception_year_in_range(date("2101-01-01")));
 }

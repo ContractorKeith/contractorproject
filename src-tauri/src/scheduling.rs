@@ -1830,6 +1830,18 @@ fn topological_order(
 }
 
 pub const MAX_CALENDAR_EXCEPTIONS: usize = 4000;
+pub const FIRST_CALENDAR_EXCEPTION_YEAR: i32 = 2000;
+pub const LAST_CALENDAR_EXCEPTION_YEAR: i32 = 2100;
+
+pub fn calendar_exception_year_in_range(date: NaiveDate) -> bool {
+    (FIRST_CALENDAR_EXCEPTION_YEAR..=LAST_CALENDAR_EXCEPTION_YEAR).contains(&date.year())
+}
+
+pub fn calendar_exception_year_range_message() -> String {
+    format!(
+        "calendar exceptions must fall within years {FIRST_CALENDAR_EXCEPTION_YEAR}-{LAST_CALENDAR_EXCEPTION_YEAR}"
+    )
+}
 
 struct CalendarMath {
     working_weekdays: HashSet<Weekday>,
@@ -1876,10 +1888,10 @@ impl CalendarMath {
         }
         let mut exceptions = HashSet::with_capacity(calendar.exceptions.len());
         for &exception in &calendar.exceptions {
-            if !(2000..=2100).contains(&exception.year()) {
+            if !calendar_exception_year_in_range(exception) {
                 return Err(invalid_calendar(
                     "calendar_exception_out_of_range",
-                    "calendar exceptions must fall within years 2000-2100",
+                    calendar_exception_year_range_message(),
                 ));
             }
             if !exceptions.insert(exception) {

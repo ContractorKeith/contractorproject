@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::path::Path;
 
-use chrono::{Datelike, NaiveDate, SecondsFormat, Utc};
+use chrono::{NaiveDate, SecondsFormat, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -12,7 +12,8 @@ use crate::gantt::{
     GanttPredecessorSource, GanttReadModel, GanttReadModelSource, GanttTaskSource,
 };
 use crate::scheduling::{
-    calculate_schedule_with_progress, CalendarWeekday, DependencyType, ScheduleInput,
+    calculate_schedule_with_progress, calendar_exception_year_in_range,
+    calendar_exception_year_range_message, CalendarWeekday, DependencyType, ScheduleInput,
     ScheduleProgress, ScheduleTask, TaskConstraint, WorkingCalendar,
 };
 use crate::storage::{SqliteStore, StoredScheduleInputs};
@@ -933,11 +934,11 @@ fn validate_calendar_exception_year(value: &str) -> Result<(), ApplicationError>
             message: "must be an ISO date-only value".into(),
         }
     })?;
-    if !(2000..=2100).contains(&date.year()) {
+    if !calendar_exception_year_in_range(date) {
         return Err(ApplicationError::ValidationFailed {
             code: "calendar_exception_out_of_range",
             field: "date",
-            message: "calendar exceptions must fall within years 2000-2100".into(),
+            message: calendar_exception_year_range_message(),
         });
     }
     Ok(())

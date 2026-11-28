@@ -3,7 +3,7 @@ use std::fs::OpenOptions;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use chrono::{Datelike, NaiveDate, NaiveDateTime, SecondsFormat, Utc};
+use chrono::{NaiveDate, NaiveDateTime, SecondsFormat, Utc};
 use rusqlite::backup::Backup;
 use rusqlite::{
     params, Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior,
@@ -20,9 +20,10 @@ use crate::application::{
 use crate::domain::{Baseline, Dependency, Job, JobStatus, Task};
 use crate::error::ApplicationError;
 use crate::scheduling::{
-    calculate_schedule_with_progress, Dependency as ScheduleDependency, DependencyType,
-    ScheduleInput, ScheduleProgress, ScheduleResult, ScheduleTask, TaskConstraint, TaskProgress,
-    WorkingCalendar, MAX_CALENDAR_EXCEPTIONS,
+    calculate_schedule_with_progress, calendar_exception_year_in_range,
+    Dependency as ScheduleDependency, DependencyType, ScheduleInput, ScheduleProgress,
+    ScheduleResult, ScheduleTask, TaskConstraint, TaskProgress, WorkingCalendar,
+    MAX_CALENDAR_EXCEPTIONS,
 };
 use crate::work_breakdown::{plan_reorder, validate_parent_chain, validate_parent_job};
 
@@ -2935,7 +2936,7 @@ fn verify_v9_calendar_exception_domain(connection: &Connection) -> Result<(), Ap
             .ok()
             .filter(|date| date.format("%Y-%m-%d").to_string() == value)
             .ok_or(ApplicationError::BackupVerificationFailed)?;
-        if !(2000..=2100).contains(&date.year()) {
+        if !calendar_exception_year_in_range(date) {
             return Err(ApplicationError::BackupVerificationFailed);
         }
     }
