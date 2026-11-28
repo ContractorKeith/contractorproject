@@ -16,14 +16,10 @@ pub const GANTT_READ_MODEL_VERSION: u16 = 7;
 pub struct GanttReadModelSource {
     pub job_id: String,
     pub job_version: i64,
-    /// Canonical task metadata in deterministic hierarchy pre-order.
     pub tasks: Vec<GanttTaskSource>,
     pub schedule: ScheduleResult,
     pub baseline: Option<GanttBaselineSource>,
     pub predecessors: Vec<GanttPredecessorSource>,
-    /// Working calendar (weekly working days plus merged dated exceptions). The
-    /// timeline paints non-working civil days from these facts; it is not
-    /// schedule math.
     pub calendar: WorkingCalendar,
 }
 
@@ -42,7 +38,6 @@ pub struct GanttTaskSource {
 #[serde(rename_all = "camelCase")]
 pub struct GanttBaselineSource {
     pub id: String,
-    /// May be partial when tasks were added after the immutable baseline.
     pub tasks: Vec<GanttBaselineTaskSource>,
 }
 
@@ -58,14 +53,10 @@ pub struct GanttBaselineTaskSource {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GanttPredecessorSource {
-    /// Successor task the links belong to.
     pub task_id: String,
     pub predecessors: Vec<GanttPredecessorLink>,
 }
 
-/// One typed predecessor link on the successor row. `task_id` is the predecessor
-/// task; `dependency_type` and signed `lag_minutes` describe the relationship.
-/// Serialized as `{ taskId, dependencyType, lagMinutes }` in contract v5.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GanttPredecessorLink {
@@ -82,8 +73,6 @@ pub enum GanttTaskKind {
     Milestone,
 }
 
-/// Rust-derived progress status. Leaves use their own percent/actuals; summaries
-/// use their duration-weighted rollup. React renders this fact and never derives it.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum GanttProgressStatus {
@@ -100,15 +89,9 @@ pub struct GanttBaselineComparison {
     pub duration_minutes: i64,
     pub start_variance_minutes: i64,
     pub finish_variance_minutes: i64,
-    /// Signed current-minus-baseline duration difference. Positive means the
-    /// current task takes longer than its baseline; negative means shorter.
     pub duration_variance_minutes: i64,
 }
 
-/// Rendering-only calendar facts (contract v6). `working_weekdays` is the weekly
-/// working-day set in canonical Monday-to-Sunday order; `exception_dates` are the
-/// job's dated non-working civil days, sorted and de-duplicated. React paints the
-/// non-working shading from these facts and derives no schedule math from them.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GanttCalendar {
@@ -124,13 +107,11 @@ pub struct GanttReadModel {
     pub job_version: i64,
     pub schedule_start: NaiveDateTime,
     pub schedule_finish: NaiveDateTime,
-    /// Normalized job-local data-date instant, or null when the job is unstatused.
     pub data_date: Option<NaiveDateTime>,
     pub baseline_id: Option<String>,
     pub row_count: usize,
     pub critical_task_ids: Vec<String>,
     pub critical_path: Vec<String>,
-    /// Rendering-only working-calendar facts for non-working-time shading.
     pub calendar: GanttCalendar,
     pub rows: Vec<GanttRow>,
 }
@@ -159,20 +140,12 @@ pub struct GanttRow {
     pub critical: bool,
     pub milestone: bool,
     pub summary: bool,
-    /// Percent complete: leaf canonical value, summary duration-weighted rollup.
     pub percent_complete: u8,
-    /// Normalized actual start/finish instants; null when the leaf lacks that actual
-    /// and always null on summaries (which do not fabricate actual dates).
     pub actual_start: Option<NaiveDateTime>,
     pub actual_finish: Option<NaiveDateTime>,
-    /// Rust-derived completed/in-progress/not-started state.
     pub progress_status: GanttProgressStatus,
-    /// Typed predecessor links, sorted by predecessor id then dependency type.
     pub predecessors: Vec<GanttPredecessorLink>,
     pub baseline: Option<GanttBaselineComparison>,
-    /// Deterministic, typed explanation of why this task starts and finishes when
-    /// it does (contract v7). Reused directly from the scheduler; React renders the
-    /// facts and never derives them.
     pub explanation: TaskExplanation,
 }
 
@@ -229,7 +202,6 @@ impl GanttReadModelError {
     }
 }
 
-/// The task id carried by every explanation variant.
 fn explanation_task_id(explanation: &TaskExplanation) -> &str {
     match explanation {
         TaskExplanation::Summary { task_id }
@@ -247,7 +219,6 @@ struct HierarchyMetadata {
     has_children: bool,
 }
 
-/// Joins Rust-owned schedule truth to the versioned transport used by React.
 pub fn build_gantt_read_model(
     source: GanttReadModelSource,
 ) -> Result<GanttReadModel, GanttReadModelError> {
@@ -315,8 +286,6 @@ pub fn build_gantt_read_model(
                 total_float_minutes: scheduled.total_float_minutes,
                 start_no_earlier_than: task.start_no_earlier_than,
                 finish_no_later_than: task.finish_no_later_than,
-                // Leaf values are rejected on summaries, while the scheduler derives
-                // summary violation state from constrained descendants.
                 constraint_violated: scheduled.constraint_violated,
                 critical: scheduled.critical,
                 milestone: scheduled.milestone,
@@ -342,8 +311,6 @@ pub fn build_gantt_read_model(
                             .early_finish
                             .signed_duration_since(baseline.finish)
                             .num_minutes(),
-                        // saturating so a hand-edited absurd stored duration
-                        // cannot panic or wrap the signed difference.
                         duration_variance_minutes: scheduled
                             .duration_minutes
                             .saturating_sub(baseline.duration_minutes),
@@ -370,8 +337,6 @@ pub fn build_gantt_read_model(
     })
 }
 
-/// Canonical Monday-to-Sunday order index used to sort the working-weekday set
-/// deterministically for the read model.
 fn weekday_order(weekday: CalendarWeekday) -> u8 {
     match weekday {
         CalendarWeekday::Monday => 0,
@@ -384,9 +349,6 @@ fn weekday_order(weekday: CalendarWeekday) -> u8 {
     }
 }
 
-/// Projects the job's working calendar into rendering-only facts: the weekly
-/// working-day set in canonical order and the sorted, de-duplicated exception
-/// dates. No schedule math happens here; the timeline paints civil days from it.
 fn build_calendar_facts(calendar: &WorkingCalendar) -> GanttCalendar {
     let mut working_weekdays = calendar.working_weekdays.clone();
     working_weekdays.sort_by_key(|&day| weekday_order(day));
@@ -402,10 +364,6 @@ fn build_calendar_facts(calendar: &WorkingCalendar) -> GanttCalendar {
     }
 }
 
-/// Derives completed/in-progress/not-started for every task. Leaves use their own
-/// percent and actuals; summaries aggregate their direct children so that started
-/// work is never announced as "not started" even when the duration-weighted percent
-/// floors to zero (e.g. partially-started milestones).
 fn derive_progress_statuses<'a>(
     tasks: &'a [GanttTaskSource],
     schedule_by_id: &HashMap<&'a str, &'a ScheduledTask>,
@@ -416,8 +374,6 @@ fn derive_progress_statuses<'a>(
             children.entry(parent).or_default().push(task.id.as_str());
         }
     }
-    // Tasks are in deterministic hierarchy pre-order, so iterating in reverse
-    // visits every descendant before its summary parent.
     let mut statuses: HashMap<&str, GanttProgressStatus> = HashMap::with_capacity(tasks.len());
     for task in tasks.iter().rev() {
         let scheduled = schedule_by_id[task.id.as_str()];
@@ -447,8 +403,6 @@ fn leaf_progress_status(scheduled: &ScheduledTask) -> GanttProgressStatus {
     }
 }
 
-/// All descendants complete -> completed; all not started -> not started;
-/// otherwise in progress. An empty summary (no children) reports not started.
 fn aggregate_summary_status(
     statuses: impl Iterator<Item = GanttProgressStatus>,
 ) -> GanttProgressStatus {
@@ -653,9 +607,6 @@ fn join_baseline(
     Ok(baseline_by_task)
 }
 
-/// Joins each scheduler explanation by task id, rejecting a duplicate id up front.
-/// A task with no explanation is caught when its row is built
-/// (`gantt_explanation_missing`); duplicates are `gantt_explanation_duplicate`.
 fn join_explanations<'a>(
     explanations: &'a [TaskExplanation],
     task_ids: &HashSet<&str>,
@@ -663,9 +614,6 @@ fn join_explanations<'a>(
     let mut explanations_by_task = HashMap::with_capacity(explanations.len());
     for explanation in explanations {
         let task_id = explanation_task_id(explanation);
-        // An explanation for a task outside the projection cannot be matched to a
-        // row, so it can only manifest as another task's missing explanation; a
-        // repeated id is the deterministic duplicate error.
         if !task_ids.contains(task_id) {
             continue;
         }
@@ -689,8 +637,6 @@ fn join_predecessors(
                 task_id: row.task_id,
             });
         }
-        // Links are unique on (predecessor, type); different-type links between the
-        // same pair are legal, mirroring the scheduler's dependency uniqueness.
         let mut seen = HashSet::new();
         let mut links = row.predecessors;
         for link in &links {
@@ -707,7 +653,6 @@ fn join_predecessors(
                 });
             }
         }
-        // Deterministic order: predecessor id, then dependency type.
         links.sort_by(|left, right| {
             left.task_id
                 .cmp(&right.task_id)

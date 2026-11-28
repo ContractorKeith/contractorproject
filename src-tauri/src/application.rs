@@ -97,8 +97,6 @@ pub struct BackupResult {
     pub verified: bool,
 }
 
-/// A developer-facing verification request. The target is a new app-data
-/// directory; this API never replaces the running application's database.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VerifyRestoreRequest {
@@ -180,7 +178,6 @@ pub struct UpdateTaskConstraintRequest {
 #[serde(rename_all = "camelCase")]
 pub struct UpdateJobDataDateRequest {
     pub job_id: String,
-    /// None clears the data date; a set value is a canonical ISO date-only string.
     pub data_date: Option<String>,
     pub expected_job_version: i64,
 }
@@ -189,7 +186,6 @@ pub struct UpdateJobDataDateRequest {
 #[serde(rename_all = "camelCase")]
 pub struct CalendarExceptionRequest {
     pub job_id: String,
-    /// Canonical YYYY-MM-DD dated non-working exception.
     pub date: String,
     pub expected_job_version: i64,
 }
@@ -198,7 +194,6 @@ pub struct CalendarExceptionRequest {
 #[serde(rename_all = "camelCase")]
 pub struct UpdateTaskProgressRequest {
     pub task_id: String,
-    /// When true the progress columns are nulled and percent/actuals are ignored.
     pub clear: bool,
     pub percent_complete: Option<i64>,
     pub actual_start: Option<String>,
@@ -229,7 +224,6 @@ pub struct AddDependencyRequest {
     pub job_id: String,
     pub predecessor_task_id: String,
     pub successor_task_id: String,
-    /// Canonical `FS`/`SS`/`FF`/`SF` code; `None` defaults to `FS`.
     #[serde(default)]
     pub dependency_type: Option<String>,
     pub lag_minutes: i64,
@@ -242,7 +236,6 @@ pub struct RemoveDependencyRequest {
     pub job_id: String,
     pub predecessor_task_id: String,
     pub successor_task_id: String,
-    /// Canonical `FS`/`SS`/`FF`/`SF` code; `None` defaults to `FS`.
     #[serde(default)]
     pub dependency_type: Option<String>,
     pub expected_job_version: i64,
@@ -300,9 +293,6 @@ impl ApplicationService {
         Ok(job)
     }
 
-    /// Creates a CRM hand-off job once per source opportunity. Replaying the
-    /// same imported name returns the existing job; changed imported content
-    /// for the same source identity is rejected without modifying either row.
     pub fn import_handoff_job(
         &self,
         context: CommandContext,
@@ -341,8 +331,6 @@ impl ApplicationService {
         self.store.list_jobs_by_status(status)
     }
 
-    /// Creates and verifies a consistent online snapshot of the local database.
-    /// This is intentionally a storage operation, not an audited domain command.
     pub fn create_verified_backup(
         &self,
         request: CreateBackupRequest,
@@ -351,9 +339,6 @@ impl ApplicationService {
         self.store.create_verified_backup(&destination)
     }
 
-    /// Restores a verified snapshot into a fresh app-data directory for
-    /// developer verification. It does not alter the source backup or this
-    /// service's live database and is not an audited domain command.
     pub fn verify_restore_into_fresh_app_data(
         &self,
         request: VerifyRestoreRequest,
@@ -365,8 +350,6 @@ impl ApplicationService {
             .store
             .restore_verified_backup_into_fresh_app_data(&backup_path, &target_app_data_dir)?;
 
-        // Opening after the pre-publish verification proves the restored
-        // directory can be used through the normal application seam.
         let verification = (|| {
             let restored = Self::open(&published.target_database_path)
                 .map_err(|_| ApplicationError::RestoreVerificationFailed)?;
@@ -461,7 +444,6 @@ impl ApplicationService {
         })
     }
 
-    /// Builds the read-only schedule projection from canonical SQLite inputs.
     pub fn get_schedule(&self, job_id: &str) -> Result<GanttReadModel, ApplicationError> {
         let (job, tasks, dependencies) = self.store.schedule_inputs(job_id)?;
         let schedule_start =
@@ -500,8 +482,6 @@ impl ApplicationService {
                 })
             })
             .collect::<Result<Vec<_>, ApplicationError>>()?;
-        // Load persisted progress using the canonical mapping (unstatused rows with
-        // percent NULL/0 and no actuals are omitted, matching storage validation).
         let data_date = job
             .data_date
             .as_deref()
@@ -571,10 +551,6 @@ impl ApplicationService {
             field: "schedule",
             message: error.to_string(),
         })?;
-        // Load the job's comparison-default baseline snapshot (if any). Only
-        // currently-non-summary leaves produce a comparison: a baseline row whose
-        // task became a summary (children added later) or was deleted is dropped,
-        // so join_baseline's UnknownBaselineTask stays a defensive invariant.
         let current_leaf_ids: HashSet<&str> = schedule
             .tasks
             .iter()
@@ -599,8 +575,6 @@ impl ApplicationService {
                     .collect(),
             });
         build_gantt_read_model(GanttReadModelSource {
-            // Calendar facts drive non-working-time shading only; the loader has
-            // already merged the job's dated exceptions into this calendar.
             calendar: job.calendar.clone(),
             job_id: job.id,
             job_version: job.version,
@@ -770,8 +744,6 @@ impl ApplicationService {
         )
     }
 
-    /// Adds a dated non-working calendar exception to a job. Validated as a
-    /// schedule-class edit; the same date twice is rejected.
     pub fn add_calendar_exception(
         &self,
         context: CommandContext,
@@ -780,9 +752,6 @@ impl ApplicationService {
         let context = context.validate()?;
         required_version("expectedJobVersion", request.expected_job_version)?;
         parse_iso_date("date", &request.date)?;
-        // Enforce the in-range year at the boundary, independent of whether the
-        // schedule can compute yet: an out-of-range date must never be staged
-        // (it would later fail backup verification for the whole database).
         validate_calendar_exception_year(&request.date)?;
         self.store.add_calendar_exception(
             &request,
@@ -791,8 +760,6 @@ impl ApplicationService {
         )
     }
 
-    /// Removes a dated calendar exception from a job. A missing date is a
-    /// NotFound; the resulting schedule is still validated for symmetry.
     pub fn remove_calendar_exception(
         &self,
         context: CommandContext,
@@ -816,9 +783,6 @@ impl ApplicationService {
         let context = context.validate()?;
         required_version("expectedVersion", request.expected_version)?;
         required_version("expectedJobVersion", request.expected_job_version)?;
-        // Basic input shape only; the scheduler owns the cross-field progress
-        // rules (actuals-vs-percent, milestone, data-date ordering) and surfaces
-        // them at the persistence boundary.
         if !request.clear {
             let percent = request
                 .percent_complete
@@ -847,8 +811,6 @@ impl ApplicationService {
         Ok(TaskMutation { task, job_version })
     }
 
-    /// Snapshots the current calculated leaf schedule into a named immutable
-    /// baseline. The first baseline for a job becomes the comparison default.
     pub fn create_baseline(
         &self,
         context: CommandContext,
@@ -866,7 +828,6 @@ impl ApplicationService {
         )
     }
 
-    /// Marks one baseline as the job's comparison default, clearing any other.
     pub fn set_baseline_comparison_default(
         &self,
         context: CommandContext,
@@ -990,9 +951,6 @@ fn parse_constraint_date(value: &str) -> Result<NaiveDate, ApplicationError> {
     Ok(date)
 }
 
-/// Rejects a calendar exception whose year falls outside 2000-2100. The date is
-/// already known to be canonical; this bounds the day scans and keeps the v9
-/// backup preflight satisfiable. Uses the same typed code the scheduler emits.
 fn validate_calendar_exception_year(value: &str) -> Result<(), ApplicationError> {
     let date = NaiveDate::parse_from_str(value, "%Y-%m-%d").map_err(|_| {
         ApplicationError::InvalidInput {
@@ -1026,8 +984,6 @@ fn parse_iso_date(field: &'static str, value: &str) -> Result<(), ApplicationErr
     Ok(())
 }
 
-/// Resolves an optional dependency-type code into a `DependencyType`, defaulting
-/// to `FS` when omitted and rejecting unknown codes with a friendly error.
 fn resolve_dependency_type(code: Option<&str>) -> Result<DependencyType, ApplicationError> {
     match code {
         None => Ok(DependencyType::default()),
@@ -1038,13 +994,9 @@ fn resolve_dependency_type(code: Option<&str>) -> Result<DependencyType, Applica
     }
 }
 
-/// The maximum absolute lag a dependency may carry. Bounding it app-side keeps a
-/// pathological value from persisting and then failing every later schedule
-/// calculation with an out-of-range error.
 const MAX_DEPENDENCY_LAG_MINUTES: i64 = 10_000_000;
 
 fn validate_lag_bound(lag_minutes: i64) -> Result<(), ApplicationError> {
-    // Range check rather than abs(): i64::MIN.abs() overflows.
     if !(-MAX_DEPENDENCY_LAG_MINUTES..=MAX_DEPENDENCY_LAG_MINUTES).contains(&lag_minutes) {
         return Err(ApplicationError::InvalidInput {
             field: "lagMinutes",
