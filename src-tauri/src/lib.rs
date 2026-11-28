@@ -41,7 +41,7 @@ struct CommandError {
 }
 
 #[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase", untagged)]
+#[serde(rename_all_fields = "camelCase", untagged)]
 enum CommandErrorDetails {
     InvalidInput {
         field: &'static str,
@@ -60,7 +60,6 @@ enum CommandErrorDetails {
         expected_version: i64,
         current_version: i64,
     },
-    #[serde(rename_all = "camelCase")]
     InputsConflict {
         resource: &'static str,
         record_id: String,
@@ -543,6 +542,45 @@ mod tests {
                 "recordId": "job-1",
                 "conflictingInputs": ["scheduleStart", "calendar"]
             })
+        );
+    }
+
+    #[test]
+    fn every_command_error_detail_field_is_camel_case() {
+        let details = |error: ApplicationError| {
+            let mut value = serde_json::to_value(CommandError::from(error)).expect("serialize");
+            let object = value.as_object_mut().expect("object");
+            object.remove("kind");
+            object.remove("message");
+            value
+        };
+
+        assert_eq!(
+            details(ApplicationError::NotFound {
+                resource: "task",
+                id: "task-1".into(),
+            }),
+            json!({ "resource": "task", "recordId": "task-1" })
+        );
+        assert_eq!(
+            details(ApplicationError::VersionConflict {
+                resource: "job",
+                id: "job-1".into(),
+                expected: 3,
+                current: 4,
+            }),
+            json!({
+                "resource": "job",
+                "recordId": "job-1",
+                "expectedVersion": 3,
+                "currentVersion": 4
+            })
+        );
+        assert_eq!(
+            details(ApplicationError::DuplicateCommand {
+                command_id: "command-1".into(),
+            }),
+            json!({ "commandId": "command-1" })
         );
     }
 
