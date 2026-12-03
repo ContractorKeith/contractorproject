@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use chrono::{NaiveDate, NaiveDateTime, SecondsFormat, Utc};
-use rusqlite::backup::Backup;
+use rusqlite::backup::{Backup, NO_PROGRESS};
 use rusqlite::{
     params, Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior,
 };
@@ -1853,7 +1853,7 @@ impl SqliteStore {
             .database_path
             .with_file_name(format!("{file_name}.pre-migration-v{target_version}.bak"));
         if !backup_path.exists() {
-            connection.backup("main", backup_path, None)?;
+            connection.backup("main", backup_path, NO_PROGRESS)?;
         }
         Ok(())
     }
